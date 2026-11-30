@@ -67,7 +67,32 @@ for the menu, cards and bars; deep ink text; one green for actions and the curre
 | 14 | 13 Dec | Documentation and handover pack, full walkthrough |
 | After | 14 to 20 Dec | Client review, fixes, polish. Real data moved by Ayush with the client. |
 
+## Client decisions so far
+
+- 30 Nov: "Blank CC" was a typo for BCC. One send reaches many families and no family sees the others.
+- 30 Nov: lesson notifications must NOT go by email. She wants WhatsApp or text message. Day 4 therefore
+  builds a notification queue and log with text message and WhatsApp as the channels, each behind a
+  clearly marked switch that stays off until Ayush has set up the provider and agreed the per-message
+  cost with her. WhatsApp needs an approved business account and approved message wording, so text
+  message is expected first. Parents' mobile numbers are needed on the parent record (day 2).
+- 30 Nov: there are no files, worksheets or videos on her current portal; they are on her hard drive.
+  Moving across in week 3 is only a list of students and parents (name, year, current or left, parent
+  name, parent mobile, parent email for sign-in only). She uploads worksheets and videos herself.
+- Email addresses are used for parent sign-in only, never for notifications.
+
+## Daily report format (set by Ayush on 30 Nov)
+
+Each day's Gmail draft to the client carries three attachments:
+1. A supplementary PDF report in the black and white ASC style: what was built and what it means for
+   her, where each requirement stands, how it was tested, screenshots, what comes next, what is needed
+   from her. `reports/day1_report_example.py` is the day 1 version (needs `pip install reportlab`);
+   copy and adapt it each day.
+2. A sheet of that day's screens on a computer.
+3. A sheet of that day's screens on a phone.
+Save screenshots as JPEG and keep the three attachments under 3 MB in total, or the draft cannot be
+created. The email body is the short plain-English summary; the PDF holds the detail.
+
 ## Still needed from the client
 
-Her Excel schedule; what she meant by "Blank CC"; lesson rates and a sample invoice; how parents should be
-notified of lessons.
+Arriving 1 Dec (she said tomorrow morning): her Excel schedule; lesson rates and a sample invoice.
+Open: her choice between text message and WhatsApp; the student and parent list (week 3).

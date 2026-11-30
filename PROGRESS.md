@@ -43,5 +43,12 @@ Needed from Ayush
 - Supabase advisor suggests turning on "leaked password protection" in Auth settings. It is a setting
   change, and may need a paid plan, so it has been left for Ayush to decide.
 
-Needed from the client (not yet received)
-- Excel schedule; meaning of "Blank CC"; lesson rates and a sample invoice; how parents should be notified.
+Client replies received 30 Nov (details in PLAN.md, "Client decisions so far")
+- BCC confirmed. Notifications by WhatsApp or text, not email. No files to migrate, only a student
+  and parent list. Excel schedule, rates and sample invoice promised for the morning of 1 Dec.
+
+Needed from Ayush
+- Decide who pays per-message charges for text and WhatsApp, and set up the provider before day 4.
+
+Still needed from the client
+- Excel schedule (due 1 Dec); rates and sample invoice (due 1 Dec); choice of text or WhatsApp.
