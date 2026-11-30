@@ -82,15 +82,13 @@ for the menu, cards and bars; deep ink text; one green for actions and the curre
 
 ## Daily report format (set by Ayush on 30 Nov)
 
-Each day's Gmail draft to the client carries three attachments:
-1. A supplementary PDF report in the black and white ASC style: what was built and what it means for
-   her, where each requirement stands, how it was tested, screenshots, what comes next, what is needed
-   from her. `reports/day1_report_example.py` is the day 1 version (needs `pip install reportlab`);
-   copy and adapt it each day.
-2. A sheet of that day's screens on a computer.
-3. A sheet of that day's screens on a phone.
-Save screenshots as JPEG and keep the three attachments under 3 MB in total, or the draft cannot be
-created. The email body is the short plain-English summary; the PDF holds the detail.
+Each day's Gmail draft to the client carries ONE attachment: a single PDF report with everything in
+it, in the black and white ASC style. It covers what was built and what it means for her, where each
+requirement stands, how it was tested, screenshots of that day's screens on a computer and on a phone
+(inside the PDF, not as separate files), what comes next, and what is needed from her.
+`reports/day1_report_example.py` is the day 1 version (needs `pip install reportlab`); copy and adapt
+it each day. Use JPEG screenshots and keep the PDF under 3 MB, or the draft cannot be created.
+The email body is the short plain-English summary; the PDF holds the detail.
 
 ## Still needed from the client
 
