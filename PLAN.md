@@ -54,7 +54,7 @@ for the menu, cards and bars; deep ink text; one green for actions and the curre
 | 1 | 30 Nov | Foundations: sign-in, roles, security rules, fast menu, sample families |
 | 2 | 1 Dec | Students: profiles, parents, groups, ex-students separate with access off |
 | 3 | 2 Dec | Schedule: Excel-style grid, single lessons, spreadsheet import |
-| 4 | 3 Dec | Lesson notifications per parent, with sent log |
+| 4 | 3 Dec | Messages to chosen students, and lesson notifications per parent, each with a sent log |
 | 5 | 4 Dec | Assignments: multi-file upload to individuals or groups, download and print |
 | 6 | 5 Dec | Repeated assignments, delivery record, worksheet library |
 | 7 | 6 Dec | Videos: upload, per-student record, in-portal player |
@@ -79,6 +79,14 @@ for the menu, cards and bars; deep ink text; one green for actions and the curre
   Moving across in week 3 is only a list of students and parents (name, year, current or left, parent
   name, parent mobile, parent email for sign-in only). She uploads worksheets and videos herself.
 - Email addresses are used for parent sign-in only, never for notifications.
+- 30 Nov: NEW REQUEST, a message board where she can pick and choose which students receive each
+  message (her current portal's board sends to everyone). Agreed. Built on day 4 together with lesson
+  notifications, because both are "write once, choose recipients, record who received it". Scope:
+  a "Messages" item is added to the tutor menu (this is the one agreed addition to the menu list);
+  she writes a message and chooses recipients as individual students, a group, or everyone; each
+  family sees only messages sent to its own child, on the family home screen, newest first, with
+  unread marked; she sees for each message exactly who it went to and who has opened it. Families
+  cannot see other recipients (same BCC rule). Replies from parents are out of scope unless she asks.
 
 ## Daily report format (set by Ayush on 30 Nov)
 

@@ -47,6 +47,8 @@ Client replies received 30 Nov (details in PLAN.md, "Client decisions so far")
 - BCC confirmed. Notifications by WhatsApp or text, not email. No files to migrate, only a student
   and parent list. Excel schedule, rates and sample invoice promised for the morning of 1 Dec.
 
+- New request: a message board where she picks which students get each message. Added to day 4.
+
 Needed from Ayush
 - Decide who pays per-message charges for text and WhatsApp, and set up the provider before day 4.
 
