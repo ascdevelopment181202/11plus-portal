@@ -52,5 +52,9 @@ Client replies received 30 Nov (details in PLAN.md, "Client decisions so far")
 Needed from Ayush
 - Decide who pays per-message charges for text and WhatsApp, and set up the provider before day 4.
 
+Received from the client 30 Nov (evening)
+- Sample monthly schedule sheet and sample invoice. Layouts are written up in PLAN.md. The schedule is
+  a MONTH grid (dates across, hour slots down), so day 3 builds that, not a week grid.
+
 Still needed from the client
-- Excel schedule (due 1 Dec); rates and sample invoice (due 1 Dec); choice of text or WhatsApp.
+- Choice of text or WhatsApp; the invoice questions in PLAN.md; student and parent list (week 3).

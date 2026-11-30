@@ -98,7 +98,44 @@ requirement stands, how it was tested, screenshots of that day's screens on a co
 it each day. Use JPEG screenshots and keep the PDF under 3 MB, or the draft cannot be created.
 The email body is the short plain-English summary; the PDF holds the detail.
 
+## Her schedule format (from her sample sheet, received 30 Nov)
+
+The real file is not in this repo because it contains children's names. Its layout:
+- One sheet per month. Columns are every date of the month, left to right, with the date in one header
+  row and the weekday name in the row beneath. Rows are one-hour time slots, labelled in the first
+  column as "16:00 - 17:00" and so on.
+- Two blocks of rows: weekday evening slots (16:00 to 21:00, five rows), then a gap, then daytime slots
+  (09:00 to 13:00, a "Lunch Break" row, 14:00 to 17:00) used on Saturdays, Sundays and holiday dates.
+- Each cell holds one student's name, or is empty. A name followed by "?" means not yet confirmed.
+- One student per cell. No colours or merged cells.
+Day 3 must therefore be a MONTH grid in this shape (dates across, hour slots down, sticky first column
+and header rows, sideways scroll on small screens), not a week grid. Support a "not yet confirmed" state
+shown with a question mark. She does not want recurring appointments, and the sheet shows the same
+students on the same weekday each week, so offer a manual "copy this week into next week" action:
+that saves typing without creating anything that repeats on its own. The spreadsheet import reads a
+sheet laid out exactly as above and matches names to students, listing any it cannot match.
+
+## Her invoice format (from her sample invoice, received 30 Nov)
+
+The real file is not in this repo (child's name, a parent's email, her bank details). Its layout:
+- Top left: business name and her address. Top right: the word INVOICE.
+- "Bill to": "Parents of <student name>", the school year, the parent's email. Beside it: invoice
+  number and invoice date. Below that: her bank details for payment (sort code and account number).
+- Lines: one per lesson, described as "11 Plus dd/mm/yyyy", with quantity 1, unit price, amount.
+  Up to 15 lines. Then "Thank you!", subtotal, tax rate (0), tax, total.
+- The sample uses one price per lesson (35 in the sample). Rates may differ per student: store a
+  rate on each student, with a default.
+Day 12 generates one invoice per student per month in this layout as a PDF, one line per scheduled
+lesson. Her address and bank details are entered by her in Settings and stored in the database, never
+in the code or the repo. Invoices reach parents through the portal (and the text or WhatsApp notice),
+not by email.
+Open questions for her: how invoice numbers should run (the sample has a date in the number box);
+whether unconfirmed "?" lessons are invoiced; and why the sample's lesson dates do not all match the
+sample schedule (so whether she edits invoices by hand after they are generated: allow editing lines
+before an invoice is marked as sent).
+
 ## Still needed from the client
 
-Arriving 1 Dec (she said tomorrow morning): her Excel schedule; lesson rates and a sample invoice.
-Open: her choice between text message and WhatsApp; the student and parent list (week 3).
+Received 30 Nov: sample schedule sheet and sample invoice (formats described above).
+Open: her choice between text message and WhatsApp; answers to the invoice questions above; the
+student and parent list (week 3).
