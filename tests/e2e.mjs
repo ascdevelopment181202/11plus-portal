@@ -73,7 +73,14 @@ async function run(label, size) {
     await page.getByRole("heading", { name: "Students", level: 1 }).waitFor();
     const menu = await page.getByRole("navigation", { name: "Main menu" }).getByRole("link").allInnerTexts();
     assert.deepEqual(menu, MENU);
-    for (const name of ["Ash Birch", "Rowan Oakley", "Willow Birch"]) await page.getByText(name).waitFor();
+    for (const name of ["Ash Birch", "Rowan Oakley", "Willow Birch"]) await page.getByRole("heading", { name }).waitFor();
+    // The search box narrows the list by child or parent name.
+    await page.getByLabel("Find a student or parent").fill("hazel");
+    await page.getByRole("heading", { name: "Rowan Oakley" }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: "Ash Birch" }).count(), 0);
+    await page.getByLabel("Find a student or parent").fill("zzz");
+    await page.getByText("Nobody matches").waitFor();
+    await page.getByLabel("Find a student or parent").fill("");
     assert.equal(await page.getByText("Juniper Maple").count(), 0, "ex-student is not in the current list");
     await shot(page, "tutor-students");
     const timings = [];
@@ -90,6 +97,7 @@ async function run(label, size) {
     }
     console.log(`${label} tutor navigation: ${timings.join(", ")}`);
     await shot(page, "tutor-settings");
+    for (const s of ["schedule","assignments","videos","mock-tests","invoices"]) { await page.goto(`${BASE}/tutor/${s}`); await page.getByRole("heading", { level: 1 }).waitFor(); await shot(page, `tutor-${s}`); }
     await page.goto(`${BASE}/home`);
     await page.waitForURL(`${BASE}/tutor/students`);
     await page.getByRole("button", { name: "Sign out" }).first().click();

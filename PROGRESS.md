@@ -22,13 +22,17 @@ Checks run
 - Security rules test (`npm run test:security`): 7 of 7 pass. Covers signed-out visitors, tutor, parent,
   parent of two, parent of an ex-student, child, and a parent trying to promote themselves or change data.
 - Browser walkthrough (`npm run test:e2e`) at 1440x900 and 390x844: pass. No console errors, no failed
-  requests, no sideways scrolling. Moving between tutor sections took 57 to 119 ms.
+  requests, no sideways scrolling. Moving between tutor sections took 75 to 167 ms after the redesign.
 - Supabase security advisor: no database findings. One account-level note, see below.
 - Screenshots reviewed at both sizes.
 
 Design revision (same day)
 - Ayush asked for a glass look. Rebuilt the visual layer: colour-field backdrop, frosted glass panels,
   icons in the menu, initials avatars, floating bottom menu on phones. All checks rerun and passing.
+- Second pass the same day ("make it 10x better"): split sign-in screen on larger screens, student
+  cards with parent names and a search box, counts, preview sketches in each empty section, coloured
+  tiles on the family home, grain over the backdrop. The backdrop is deliberately still: animating it
+  made every glass panel re-blur and slowed screen changes.
 - If styles ever look stale after a CSS change, delete the `.next` folder and build again.
 
 Not done / notes

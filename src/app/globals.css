@@ -32,25 +32,38 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
-/* The colour field behind the glass. Fixed, so panels blur a steady backdrop as you scroll. */
+/* The colour field behind the glass. Fixed and still: a moving backdrop would force every glass panel to re-blur on each frame. */
 body::before {
   content: "";
   position: fixed;
   inset: 0;
-  z-index: -1;
+  z-index: -2;
   background:
-    radial-gradient(52rem 40rem at 4% -6%, #9fe6d3 0%, transparent 62%),
-    radial-gradient(48rem 38rem at 100% 0%, #b4c8ff 0%, transparent 60%),
-    radial-gradient(44rem 36rem at 92% 104%, #ffd3bd 0%, transparent 60%),
-    radial-gradient(46rem 36rem at -4% 100%, #d5c6ff 0%, transparent 58%),
+    radial-gradient(46rem 36rem at 8% 2%, #8fe3cd 0%, transparent 62%),
+    radial-gradient(44rem 36rem at 96% 6%, #a9c0ff 0%, transparent 60%),
+    radial-gradient(40rem 34rem at 88% 98%, #ffc9ad 0%, transparent 60%),
+    radial-gradient(42rem 34rem at 2% 96%, #cdbcff 0%, transparent 58%),
+    radial-gradient(30rem 24rem at 52% 46%, #fdf3c7 0%, transparent 62%),
     var(--color-base);
+}
+/* A whisper of grain over the colour, so the glass reads as a material and gradients do not band. */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.22;
+  mix-blend-mode: soft-light;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 h1, h2, h3 {
   font-weight: 700;
-  letter-spacing: -0.025em;
-  line-height: 1.15;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
 }
+h1 { font-weight: 800; }
 
 :focus-visible {
   outline: 3px solid var(--color-pen);
@@ -117,4 +130,16 @@ h1, h2, h3 {
 }
 @keyframes skeleton-pulse {
   50% { opacity: 0.45; }
+}
+
+/* Cards that lift slightly under the pointer. */
+.lift { transition: transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .lift:hover { transform: translateY(-2px); }
+}
+
+/* Fades the bottom of a preview illustration into its panel. */
+.fade-down {
+  -webkit-mask-image: linear-gradient(to bottom, #000 35%, transparent 96%);
+  mask-image: linear-gradient(to bottom, #000 35%, transparent 96%);
 }

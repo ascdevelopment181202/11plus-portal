@@ -50,8 +50,8 @@ async function FamilyHome() {
 
   return (
     <>
-      <h1 className="mt-6 text-[2.2rem]">Hello, {firstName}</h1>
-      <p className="mt-1.5 text-[1.02rem] text-ink-soft">
+      <h1 className="mt-6 text-[2.4rem] sm:text-[2.9rem]">Hello, {firstName}</h1>
+      <p className="mt-1.5 text-[1.05rem] text-ink-soft">
         {isChild ? "Here is what you have to do." : "Here is what is coming up for your family."}
       </p>
 
@@ -59,7 +59,7 @@ async function FamilyHome() {
         {children.map((child) => (
           <section key={child.id} aria-label={child.fullName} className="glass rounded-(--radius-panel) p-2">
             {isChild ? null : (
-              <div className="flex items-center gap-3.5 px-4 pt-3 pb-2">
+              <div className="flex items-center gap-3.5 px-4 pt-3 pb-1">
                 <Avatar name={child.fullName} size="lg" />
                 <div className="min-w-0">
                   <h2 className="truncate text-[1.3rem]">{child.fullName}</h2>
@@ -67,10 +67,10 @@ async function FamilyHome() {
                 </div>
               </div>
             )}
-            <dl>
-              <Row icon={CalendarDays} label="Next lesson" value="No lesson booked yet" />
-              <Row icon={FileText} label="Homework" value="Nothing to do right now" />
-              <Row icon={PlayCircle} label="Videos" value="No videos yet" />
+            <dl className="grid gap-2 p-2 sm:grid-cols-3">
+              <Tile icon={CalendarDays} tint="bg-[#dfe7ff] text-[#3550b8]" label="Next lesson" value="No lesson booked yet" />
+              <Tile icon={FileText} tint="bg-pen-tint text-pen-dark" label="Homework" value="Nothing to do right now" />
+              <Tile icon={PlayCircle} tint="bg-[#ffe3d4] text-[#b4532a]" label="Videos" value="No videos yet" />
             </dl>
           </section>
         ))}
@@ -79,14 +79,14 @@ async function FamilyHome() {
   );
 }
 
-function Row({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }) {
+function Tile({ icon: Icon, tint, label, value }: { icon: LucideIcon; tint: string; label: string; value: string }) {
   return (
-    <div className="flex items-center gap-3.5 rounded-(--radius-card) px-4 py-3">
-      <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-[14px] bg-white/80 text-pen shadow-[inset_0_1px_0_#fff]">
-        <Icon aria-hidden="true" className="size-5" strokeWidth={1.9} />
+    <div className="flex items-center gap-3.5 rounded-(--radius-card) bg-white/55 p-4 sm:flex-col sm:items-start sm:gap-4">
+      <span className={`inline-flex size-12 shrink-0 items-center justify-center rounded-[15px] ${tint}`}>
+        <Icon aria-hidden="true" className="size-6" strokeWidth={1.9} />
       </span>
       <div className="min-w-0">
-        <dt className="font-semibold">{label}</dt>
+        <dt className="text-[1.02rem] font-bold">{label}</dt>
         <dd className="text-[0.95rem] text-ink-soft">{value}</dd>
       </div>
     </div>
