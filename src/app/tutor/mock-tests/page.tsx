@@ -1,0 +1,16 @@
+import type { Metadata } from "next";
+import { PageHeader } from "@/components/page-header";
+import { EmptyState } from "@/components/empty-state";
+
+export const metadata: Metadata = { title: "Mock tests" };
+
+export default function Page() {
+  return (
+    <>
+      <PageHeader title="Mock tests" lead="Timed tests and assessments you have written." />
+      <EmptyState title="No tests written yet">
+        <p>Write your own questions, add the answers and marking scheme, set a time limit and choose who sits it.</p>
+      </EmptyState>
+    </>
+  );
+}

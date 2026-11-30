@@ -1,0 +1,68 @@
+# Plan
+
+Client: Maithili, 11+ by Maithili (https://www.11plusbymaithili.co.uk/). About 34 students, all under 10.
+Built by ASC Development, one area per day from Mon 30 Nov 2026, with a daily progress report to the client.
+
+## Commercial model
+
+Monthly subscription: ASC hosts, maintains and updates the portal after go-live. The client's request for
+documentation, source code and handover is agreed in full: system and technical documentation, a written
+guide to each feature, the complete source code, database structure and integrations, administrator
+access, and a complete handover on completion. Code and documentation are written to be taken over by
+someone else.
+
+## Requirements (from her written document)
+
+- No Overview, Progress or Updates tabs. No red "issue" badge.
+- Switching between screens must feel instant.
+- Schedule in the same format as her Excel sheet, no recurring appointments, each parent notified
+  individually for every lesson.
+- Videos (must-have): a record under each student of every video sent; in-portal viewing only; not
+  downloadable or forwardable; leavers lose access; trailing silence trimmed automatically.
+- Assignments (must-have): several files at once to one student or a group; parents download and print;
+  optional online completion; reliable delivery with a record per family.
+- Repeated assignments: one upload, set for N days at a chosen frequency.
+- Ex-students separate from current students, with access off.
+- Mock tests and timed assessments: own questions, answers and mark schemes, time limit, assign to
+  individuals or groups, timed sitting, review.
+- Monthly invoices generated from next month's schedule.
+- GDPR: children's data secure, never shared, never used for marketing.
+- Documentation, ownership and handover as above.
+
+## Quality bar
+
+Far better than the portal it replaces. Designed screens with empty, loading and error states; fewest
+clicks for the tutor's common jobs; works well on phones with wording a 9 year old can follow; fast with a
+year of data; every send recorded per family; accessible; typed, readable, tested code.
+
+## Design
+
+"Exercise book and marking pen": paper white, ink navy, a green marking-pen accent, highlighter yellow only
+for things needing attention. Headings in Literata, text in Atkinson Hyperlegible Next (chosen for
+legibility; both self-hosted, so no requests to font services). Squared paper on the sign-in screen only.
+Tokens are in `src/app/globals.css`.
+
+## Build order
+
+| Day | Planned | Area |
+|---|---|---|
+| 1 | 30 Nov | Foundations: sign-in, roles, security rules, fast menu, sample families |
+| 2 | 1 Dec | Students: profiles, parents, groups, ex-students separate with access off |
+| 3 | 2 Dec | Schedule: Excel-style grid, single lessons, spreadsheet import |
+| 4 | 3 Dec | Lesson notifications per parent, with sent log |
+| 5 | 4 Dec | Assignments: multi-file upload to individuals or groups, download and print |
+| 6 | 5 Dec | Repeated assignments, delivery record, worksheet library |
+| 7 | 6 Dec | Videos: upload, per-student record, in-portal player |
+| 8 | 7 Dec | Video protection and trailing-silence trimming |
+| 9 | 8 Dec | Mock tests, tutor side |
+| 10 | 9 Dec | Mock tests, student side |
+| 11 | 10 Dec | Online assignments with feedback |
+| 12 | 11 Dec | Invoices from the schedule |
+| 13 | 12 Dec | Data protection pack, security review, speed pass |
+| 14 | 13 Dec | Documentation and handover pack, full walkthrough |
+| After | 14 to 20 Dec | Client review, fixes, polish. Real data moved by Ayush with the client. |
+
+## Still needed from the client
+
+Her Excel schedule; what she meant by "Blank CC"; lesson rates and a sample invoice; how parents should be
+notified of lessons.

@@ -1,36 +1,39 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 11+ Tuition Portal
 
-## Getting Started
+The tuition portal for 11+ by Maithili, built and maintained by ASC Development.
 
-First, run the development server:
+- `PLAN.md`: what is being built, in what order, and the standard it is held to.
+- `PROGRESS.md`: a dated log of what has been built and tested, newest first.
+- `docs/`: guides and technical documentation (completed on day 14).
+
+## How it is put together
+
+| Part | What it does |
+|---|---|
+| Next.js (App Router, TypeScript) in `src/` | The screens. Hosted on Vercel. |
+| Supabase (London region) | Sign-in, the database and file storage. |
+| `supabase/migrations/` | Every database change, in order. |
+| `tests/` | Security rules test and a browser walkthrough. |
+
+Security model in one line: the app always acts as the signed-in person, and row-level
+security rules in the database decide what they can see. No secret key is used in the app.
+
+## Running it
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.example .env.local     # public project address and publishable key
+npm run dev                    # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Checks
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm run typecheck
+npm run lint
+npm run build
+npm run test:security          # needs DEMO_PASSWORD in .env.test.local
+npm run test:e2e               # run after `npm run build`; needs Google Chrome
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Sample families only. No real student or parent details are stored until go-live.
