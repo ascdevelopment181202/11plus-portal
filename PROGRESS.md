@@ -49,7 +49,11 @@ Client replies received 30 Nov (details in PLAN.md, "Client decisions so far")
 
 - New request: a message board where she picks which students get each message. Added to day 4.
 
+- New request: a central resource library (upload once, assign many times) for worksheets and
+  videos. Agreed and folded into days 5 to 8. See PLAN.md, "Resource library".
+
 Needed from Ayush
+- Decide where videos are stored (portal storage on a paid plan, or a dedicated private video host).
 - Decide who pays per-message charges for text and WhatsApp, and set up the provider before day 4.
 
 Received from the client 30 Nov (evening)

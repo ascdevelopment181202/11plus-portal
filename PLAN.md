@@ -55,9 +55,9 @@ for the menu, cards and bars; deep ink text; one green for actions and the curre
 | 2 | 1 Dec | Students: profiles, parents, groups, ex-students separate with access off |
 | 3 | 2 Dec | Schedule: Excel-style grid, single lessons, spreadsheet import |
 | 4 | 3 Dec | Messages to chosen students, and lesson notifications per parent, each with a sent log |
-| 5 | 4 Dec | Assignments: multi-file upload to individuals or groups, download and print |
-| 6 | 5 Dec | Repeated assignments, delivery record, worksheet library |
-| 7 | 6 Dec | Videos: upload, per-student record, in-portal player |
+| 5 | 4 Dec | Resource library for worksheets (upload once, folders, search) and assigning to individuals or groups; download and print |
+| 6 | 5 Dec | Repeated assignments from the library, delivery record |
+| 7 | 6 Dec | Videos in the library: bulk upload, assign to students or groups, per-student record, in-portal player |
 | 8 | 7 Dec | Video protection and trailing-silence trimming |
 | 9 | 8 Dec | Mock tests, tutor side |
 | 10 | 9 Dec | Mock tests, student side |
@@ -87,6 +87,41 @@ for the menu, cards and bars; deep ink text; one green for actions and the curre
   family sees only messages sent to its own child, on the family home screen, newest first, with
   unread marked; she sees for each message exactly who it went to and who has opened it. Families
   cannot see other recipients (same BCC rule). Replies from parents are out of scope unless she asks.
+
+## Resource library (requested by her on 30 Nov, agreed)
+
+Today she uploads the same worksheet or video separately for every student (24 students, 400 or more
+videos each). She wants one central library: upload each item ONCE, then assign it as often as needed.
+This is now the foundation for days 5 to 8, not an extra:
+- One library holding worksheets, homework, videos and other resources.
+- Organised in folders or categories, with labels for topic and year group.
+- Search by name, topic, year group or category; and from a student's page, see everything that
+  student has been given.
+- Assign any item to one student, several students or a group, without uploading again. An
+  assignment or a video "send" is a link between a library item and a student, with its own
+  delivery and opened record. The file is stored once.
+- Add more at any time. Bulk upload many files in one go, with progress, and an upload that can
+  resume if the connection drops (essential for several hundred videos).
+- Removing a student's access (leaver) never touches the library item.
+Revised days: 5 = library for documents plus assigning to individuals or groups, download and print;
+6 = repeated assignments and delivery records; 7 = videos in the same library, assigning, the
+per-student "videos sent" record, in-portal player; 8 = video protection and silence trimming.
+
+Video hosting, OPEN DECISION FOR AYUSH (do not choose or pay for a service in a daily run):
+- YouTube is not suitable: unlisted links can be forwarded to anyone, private videos need each
+  viewer to have an invited Google account, and neither gives per-student access that ends when a
+  student leaves.
+- Option A: the portal's own file storage. Simplest, one system, short-lived private links. The
+  current plan's storage is far too small for hundreds of videos, so it needs a paid plan, and
+  large files play less smoothly on phones because there is no adaptive streaming.
+- Option B: a dedicated private video host with signed playback, integrated into the portal.
+  Smoother playback and built for this, at a usage-based cost, and one more company that
+  processes her data (to be listed in the data protection pack).
+- Needed from her to cost either option: how many different videos she has and their total size
+  on her hard drive, plus a typical length.
+Build the video code behind one small storage interface (upload, get a short-lived playback link,
+delete) so the host can be swapped without touching the screens. Until Ayush decides, days 7 and 8
+are built and tested against the portal's own storage with a handful of small sample clips.
 
 ## Daily report format (set by Ayush on 30 Nov)
 
@@ -159,4 +194,5 @@ list, so year is entered later. Day 2 builds the screens for this; the import it
 ## Still needed from the client
 
 Received: sample schedule, sample invoice, student and parent list.
-Open: her choice between text message and WhatsApp; how invoices should be numbered.
+Open: her choice between text message and WhatsApp; how invoices should be numbered; how many
+different videos she has and their total size.
