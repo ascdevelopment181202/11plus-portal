@@ -37,10 +37,15 @@ year of data; every send recorded per family; accessible; typed, readable, teste
 
 ## Design
 
-"Exercise book and marking pen": paper white, ink navy, a green marking-pen accent, highlighter yellow only
-for things needing attention. Headings in Literata, text in Atkinson Hyperlegible Next (chosen for
-legibility; both self-hosted, so no requests to font services). Squared paper on the sign-in screen only.
-Tokens are in `src/app/globals.css`.
+Frosted glass over a soft field of colour (direction set by Ayush on 30 Nov). Translucent, blurred panels
+for the menu, cards and bars; deep ink text; one green for actions and the current menu item. Rules:
+- Glass is used on a few large layers only, never stacked, because blur is costly to draw.
+- Panel opacity stays high enough for text to pass contrast over any part of the backdrop.
+- Solid fallbacks for browsers without backdrop blur, and for people who ask for reduced transparency
+  or more contrast.
+- One typeface, Plus Jakarta Sans, self-hosted (no requests to font services). Icons from lucide-react.
+- No third-party glass library: the effect is about 40 lines of CSS in `src/app/globals.css`, which keeps
+  dependencies low and the code easy to hand over.
 
 ## Build order
 

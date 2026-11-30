@@ -1,13 +1,15 @@
+import { LogOut } from "lucide-react";
 import { signOut } from "@/app/login/actions";
 
-export function SignOutButton({ className = "" }: { className?: string }) {
+export function SignOutButton({ compact = false }: { compact?: boolean }) {
   return (
     <form action={signOut}>
       <button
         type="submit"
-        className={`rounded-(--radius-control) px-3 py-2 text-[0.95rem] font-semibold text-ink-soft hover:bg-line-soft hover:text-ink ${className}`}
+        className={`inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-hairline bg-white/60 text-[0.9rem] font-semibold whitespace-nowrap text-ink-soft transition-colors hover:bg-white hover:text-ink ${compact ? "w-10" : "px-3.5"}`}
       >
-        Sign out
+        <LogOut aria-hidden="true" className="size-4" strokeWidth={2} />
+        <span className={compact ? "sr-only" : ""}>Sign out</span>
       </button>
     </form>
   );

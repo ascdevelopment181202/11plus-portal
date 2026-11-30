@@ -26,6 +26,11 @@ Checks run
 - Supabase security advisor: no database findings. One account-level note, see below.
 - Screenshots reviewed at both sizes.
 
+Design revision (same day)
+- Ayush asked for a glass look. Rebuilt the visual layer: colour-field backdrop, frosted glass panels,
+  icons in the menu, initials avatars, floating bottom menu on phones. All checks rerun and passing.
+- If styles ever look stale after a CSS change, delete the `.next` folder and build again.
+
 Not done / notes
 - Vercel preview not set up yet (repo was created late in the day). Do this at the start of day 2.
 - The tutor's Students screen is a plain list for now. Full profiles are day 2.
