@@ -107,7 +107,16 @@ The real file is not in this repo because it contains children's names. Its layo
 - Two blocks of rows: weekday evening slots (16:00 to 21:00, five rows), then a gap, then daytime slots
   (09:00 to 13:00, a "Lunch Break" row, 14:00 to 17:00) used on Saturdays, Sundays and holiday dates.
 - Each cell holds one student's name, or is empty. A name followed by "?" means not yet confirmed.
-- One student per cell. No colours or merged cells.
+- One student per cell.
+- A name that is STRUCK THROUGH means the lesson is not happening and the parents are not charged
+  (confirmed by her on 30 Nov). In her December sheet every lesson from the 17th onward is struck
+  through because she is not teaching after the 16th.
+- Cells are shaded: green for slots she teaches in, blue for times she does not offer, and a few
+  other tints whose meaning is not confirmed. Treat shading as "available" or "not available" only.
+So a lesson has three states: confirmed, not yet confirmed ("?"), and not happening (struck through,
+never charged). She changes these by hand, so each must be one click or tap to set. Also needed: mark
+a date or a range of dates as "not teaching", which sets every lesson in it to not happening in one
+go (her "not available after 16 December" case).
 Day 3 must therefore be a MONTH grid in this shape (dates across, hour slots down, sticky first column
 and header rows, sideways scroll on small screens), not a week grid. Support a "not yet confirmed" state
 shown with a question mark. She does not want recurring appointments, and the sheet shows the same
@@ -123,19 +132,31 @@ The real file is not in this repo (child's name, a parent's email, her bank deta
   number and invoice date. Below that: her bank details for payment (sort code and account number).
 - Lines: one per lesson, described as "11 Plus dd/mm/yyyy", with quantity 1, unit price, amount.
   Up to 15 lines. Then "Thank you!", subtotal, tax rate (0), tax, total.
-- The sample uses one price per lesson (35 in the sample). Rates may differ per student: store a
-  rate on each student, with a default.
+- Price: a fixed 35 pounds for every lesson, the same for every student (confirmed 30 Nov). She has
+  asked what happens if she raises it in September 2027: store prices as a list of "price, from
+  date". A lesson is charged at the price in force on its date, so a rise applies from its start
+  date and earlier invoices never change. Keep an optional per-student price as well, unused for now.
+- Only lessons that go ahead are charged. Struck-through lessons never appear on an invoice.
+  Unconfirmed ("?") lessons are left off until she confirms them.
+- She adjusts invoices by hand, so lines can be added, removed or edited until the invoice is
+  marked as sent.
 Day 12 generates one invoice per student per month in this layout as a PDF, one line per scheduled
 lesson. Her address and bank details are entered by her in Settings and stored in the database, never
 in the code or the repo. Invoices reach parents through the portal (and the text or WhatsApp notice),
 not by email.
-Open questions for her: how invoice numbers should run (the sample has a date in the number box);
-whether unconfirmed "?" lessons are invoiced; and why the sample's lesson dates do not all match the
-sample schedule (so whether she edits invoices by hand after they are generated: allow editing lines
-before an invoice is marked as sent).
+Open question for her: how invoice numbers should run (the sample has a date in the number box).
+
+## Her student and parent list (received 30 Nov)
+
+The real file is held by Ayush and is not in this repo or the database. It is the list to move across
+in week 3, after she has approved the portal. Layout: one row per student, about 25 students. Columns:
+parents' names (one cell, sometimes two names), student first name, student surname, parent 1 email,
+parent 2 email (often empty), parent 1 WhatsApp number, parent 2 WhatsApp number (often empty).
+So the parent record needs: name, email (sign-in only), mobile number in international format; and a
+student can have two parents, each with their own login and number. There is no school year in the
+list, so year is entered later. Day 2 builds the screens for this; the import itself is week 3.
 
 ## Still needed from the client
 
-Received 30 Nov: sample schedule sheet and sample invoice (formats described above).
-Open: her choice between text message and WhatsApp; answers to the invoice questions above; the
-student and parent list (week 3).
+Received: sample schedule, sample invoice, student and parent list.
+Open: her choice between text message and WhatsApp; how invoices should be numbered.
