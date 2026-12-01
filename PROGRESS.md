@@ -1,5 +1,54 @@
 # Progress log (newest first)
 
+## 1 Dec 2026: Day 2, Students. DONE
+
+Built
+- Students screen now has two lists, Current and Ex-students, each with a count, plus "Add a student".
+- Add a student: name, school year, groups (tick existing or type a new one), private notes, up to
+  two parents (name, email for sign-in only, mobile for notices), and an optional username for the
+  child's own login. Logins are created at the same time.
+- Sign-in details are shown to the tutor once, with a "Copy to send" button that copies a ready
+  note for WhatsApp or text. Passwords are never stored in readable form and never emailed.
+- Student page: status, year, groups, parents with contact details, the child's own login, and a
+  "what this student has been sent" section that later days fill in.
+- From the student page: edit details, add or remove a parent, edit a parent's name and mobile,
+  make a new password for a parent or child, give or remove the child's login.
+- Mark as left (asks first): the student moves to Ex-students and the family's access stops at
+  once. Bring back restores it. Details are kept.
+- A parent who already has a login (brother or sister) is linked to the new student, not duplicated.
+- Database: profiles gain email and phone; students gain left_at and notes; new groups and
+  student_groups tables with tutor-only rules
+  (`supabase/migrations/20261201000001_students_profiles_groups.sql`).
+- New tutor-only server function `manage-logins` (`supabase/functions/manage-logins`), deployed to
+  Supabase. It is the only place administrator rights are used. It refuses anyone who is not the
+  tutor, and can never reset or remove the tutor's own login.
+- Fix: the menu highlight now works on pages whose address is not known in advance.
+
+Checks run
+- Type check, lint, production build: pass.
+- Security rules test: 10 of 10 pass. New: families cannot see groups or other parents' contact
+  details; only the tutor can create, reset or remove logins; a new child login works and sees
+  only that child; a reset password replaces the old one.
+- Browser walkthrough at 1440x900 and 390x844: pass, no console errors. New on desktop: the whole
+  life of a student (add with parent and child login, both sign in and see only that student, new
+  password, mark as left and the parent loses access, bring back, edit, remove parent). The test
+  tidies up everything it creates.
+- Moving between tutor sections: 68 to 179 ms.
+- Supabase security advisor: no database findings (same account-level note as day 1).
+- Screenshots reviewed at both sizes.
+
+Notes for later days
+- The framework keeps the screen just left in the background, so tests must look at visible
+  content only (see `seen()` in tests/e2e.mjs).
+- Not built today, by design: deleting a student for good (day 13, with the data protection
+  tools), and the import of her real student list (week 3).
+- Vercel preview still not set up.
+
+Needed from Ayush: unchanged (video hosting decision; who pays per-message charges; leaked
+password protection setting).
+Needed from the client: her choice of text or WhatsApp; how invoices should be numbered; how many
+different videos she has and their total size.
+
 ## 30 Nov 2026: Day 1, Foundations. DONE
 
 Built

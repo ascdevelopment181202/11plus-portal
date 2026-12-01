@@ -3,6 +3,7 @@
 import { chromium } from "playwright-core";
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
+import { createClient } from "@supabase/supabase-js";
 import { loadEnv } from "./env.mjs";
 
 const env = loadEnv();
@@ -98,6 +99,24 @@ async function run(label, size) {
     console.log(`${label} tutor navigation: ${timings.join(", ")}`);
     await shot(page, "tutor-settings");
     for (const s of ["schedule","assignments","videos","mock-tests","invoices"]) { await page.goto(`${BASE}/tutor/${s}`); await page.getByRole("heading", { level: 1 }).waitFor(); await shot(page, `tutor-${s}`); }
+    // Ex-students live in their own list.
+    await page.goto(`${BASE}/tutor/students`);
+    await page.getByRole("link", { name: /Ex-students/ }).click();
+    await page.getByRole("heading", { name: "Juniper Maple" }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: "Rowan Oakley" }).count(), 0);
+    await shot(page, "tutor-ex-students");
+    await page.goto(`${BASE}/tutor/students/new`);
+    await page.getByRole("heading", { name: "Add a student", level: 1 }).waitFor();
+    await shot(page, "tutor-add-student");
+    await noOverflow(page, "add student");
+    if (label === "desktop") await studentLifecycle(browser, page, shot);
+    else {
+      await page.goto(`${BASE}/tutor/students`);
+      await page.getByRole("heading", { name: "Rowan Oakley" }).click();
+      await page.getByRole("heading", { name: "Rowan Oakley", level: 1 }).waitFor();
+      await shot(page, "tutor-student-page");
+      await noOverflow(page, "student page");
+    }
     await page.goto(`${BASE}/home`);
     await page.waitForURL(`${BASE}/tutor/students`);
     await page.getByRole("button", { name: "Sign out" }).first().click();
@@ -161,6 +180,118 @@ async function run(label, size) {
   await browser.close();
   assert.deepEqual(problems, [], `${label}: browser problems`);
   console.log(`${label}: all checks passed`);
+}
+
+/**
+ * The whole life of a student, as the tutor would do it: add with a parent and a child login,
+ * check the new parent can sign in and sees only that child, mark as left (access stops),
+ * bring back, then tidy up.
+ */
+async function studentLifecycle(browser, page, shot) {
+  const stamp = Date.now().toString(36);
+  const studentName = `Testy Pupil ${stamp}`;
+  const parentEmail = `parent.${stamp}@sample.example`;
+  const username = `testy.${stamp}`;
+  try {
+    // Leaving the name empty gives a clear message and keeps what was typed.
+    await page.getByLabel("Parent's name").fill("Pat Pupil");
+    await page.getByRole("button", { name: "Add student" }).click();
+    await page.locator("form [role=alert]").waitFor();
+    assert.match(await page.locator("form [role=alert]").innerText(), /student's name/);
+    assert.equal(await page.getByLabel("Parent's name").inputValue(), "Pat Pupil");
+
+    await page.getByLabel("Student's name").fill(studentName);
+    await page.getByLabel("School year").selectOption("Year 5");
+    await page.getByLabel("Maths", { exact: true }).check();
+    await page.locator("#parent1Email").fill(parentEmail);
+    await page.locator("#parent1Phone").fill("+44 7700 900199");
+    await page.getByLabel("Username").fill(username);
+    await page.getByRole("button", { name: "Add student" }).click();
+    await page.getByRole("heading", { name: `${studentName} has been added` }).waitFor();
+    const cards = page.locator("dd.font-mono");
+    assert.equal(await cards.count(), 2, "a password for the parent and one for the child");
+    const parentPassword = (await cards.nth(0).innerText()).trim();
+    const childPassword = (await cards.nth(1).innerText()).trim();
+    await shot(page, "tutor-student-added");
+
+    await page.getByRole("link", { name: "Open Testy's page" }).click();
+    await page.getByRole("heading", { name: studentName, level: 1 }).waitFor();
+    // The screen just left is kept in the background by the framework, so look at visible content only.
+    const seen = (text) => page.getByText(text, { exact: true }).filter({ visible: true }).first();
+    await seen("Pat Pupil").waitFor();
+    await seen("+44 7700 900199").waitFor();
+    await seen(username).waitFor();
+    await seen("Current student").waitFor();
+    await shot(page, "tutor-student-page");
+
+    // The new parent and the new child can each sign in, and see only this student.
+    for (const [name, password] of [[parentEmail, parentPassword], [username, childPassword]]) {
+      const ctx = await browser.newContext();
+      const visitor = await ctx.newPage();
+      await signIn(visitor, name, password);
+      await visitor.waitForURL(`${BASE}/home`);
+      await visitor.getByRole("heading", { name: "Hello, " }).filter({ visible: true }).first().waitFor();
+      const text = await visitor.locator("body").innerText();
+      assert.ok(!text.includes("Rowan") && !text.includes("Birch"), "a new family sees nobody else");
+      if (name === parentEmail) await visitor.getByRole("heading", { name: studentName }).waitFor();
+      await ctx.close();
+    }
+
+    // A new password replaces the old one.
+    await page.getByRole("button", { name: "New password" }).first().click();
+    await seen("Sign-in details for Pat Pupil").waitFor();
+    const newParentPassword = (await page.locator("dd.font-mono").filter({ visible: true }).first().innerText()).trim();
+    assert.notEqual(newParentPassword, parentPassword);
+
+    // Marking as left asks first, then moves the student and stops the family's access.
+    await page.getByRole("button", { name: "Mark as left" }).click();
+    await page.getByRole("button", { name: "Yes, mark as left" }).click();
+    await page.getByText(/^Ex-student, left /).filter({ visible: true }).first().waitFor();
+    await shot(page, "tutor-student-left");
+    await page.goto(`${BASE}/tutor/students`);
+    await page.getByRole("heading", { name: "Rowan Oakley" }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: studentName }).count(), 0, "gone from the current list");
+    await page.goto(`${BASE}/tutor/students?show=left`);
+    await page.getByRole("heading", { name: studentName }).waitFor();
+    {
+      const ctx = await browser.newContext();
+      const visitor = await ctx.newPage();
+      await signIn(visitor, parentEmail, newParentPassword);
+      await visitor.waitForURL(`${BASE}/home`);
+      await visitor.getByRole("heading", { name: "There is nothing to show on this account" }).waitFor();
+      await ctx.close();
+    }
+
+    // Bringing back restores the family's access.
+    await page.getByRole("heading", { name: studentName }).click();
+    await page.getByRole("button", { name: "Bring back" }).click();
+    await page.getByRole("button", { name: "Yes, bring back" }).click();
+    await seen("Current student").waitFor();
+
+    // Editing details.
+    await page.getByRole("link", { name: "Edit details" }).click();
+    await page.getByLabel("School year").selectOption("Year 6");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.getByRole("heading", { name: studentName, level: 1 }).waitFor();
+    await seen("Year 6").waitFor();
+
+    // Removing a parent asks first.
+    await page.getByRole("button", { name: "Remove", exact: true }).click();
+    await page.getByRole("button", { name: "Yes, remove" }).click();
+    await page.getByText("No parent has been added yet").filter({ visible: true }).first().waitFor();
+  } finally {
+    // Tidy up whatever the test created, as the tutor.
+    const supabase = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false } });
+    await supabase.auth.signInWithPassword({ email: "tutor@sample.example", password: env.DEMO_PASSWORD });
+    const { data: leftovers } = await supabase.from("students").select("id, user_id, student_parents(parent_id)").like("full_name", "Testy Pupil %");
+    for (const student of leftovers ?? []) {
+      const ids = [student.user_id, ...student.student_parents.map((link) => link.parent_id)].filter(Boolean);
+      for (const userId of ids) {
+        await supabase.functions.invoke("manage-logins", { body: { action: "remove_login", userId, studentId: student.id } });
+      }
+      await supabase.from("students").delete().eq("id", student.id);
+    }
+  }
 }
 
 try {

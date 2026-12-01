@@ -77,3 +77,80 @@ test("a parent cannot make themselves a tutor or change any data", async () => {
   const { data: still } = await supabase.from("students").select("full_name");
   assert.equal(still.length, 1);
 });
+
+// ---- Day 2: groups, contact details and the tutor-only logins function ----
+
+async function manageLogins(supabase, body) {
+  const { data: session } = await supabase.auth.getSession();
+  const response = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/manage-logins`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+      Authorization: `Bearer ${session.session?.access_token ?? env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}`,
+    },
+    body: JSON.stringify(body),
+  });
+  return { status: response.status, body: await response.json().catch(() => ({})) };
+}
+
+test("families cannot see groups or other parents' contact details", async () => {
+  const supabase = await signedIn("hazel.oakley@sample.example");
+  const { data: groups } = await supabase.from("groups").select("*");
+  assert.deepEqual(groups, []);
+  const { data: members } = await supabase.from("student_groups").select("*");
+  assert.deepEqual(members, []);
+  const { data: profiles } = await supabase.from("profiles").select("full_name, email, phone");
+  assert.equal(profiles.length, 1);
+  assert.equal(profiles[0].full_name, "Hazel Oakley");
+});
+
+test("only the tutor can create, reset or remove logins", async () => {
+  const visitor = client();
+  assert.ok((await manageLogins(visitor, { action: "reset_password", userId: "x" })).status >= 401);
+
+  const parent = await signedIn("hazel.oakley@sample.example");
+  const { data: me } = await parent.auth.getUser();
+  const refused = await manageLogins(parent, { action: "reset_password", userId: me.user.id });
+  assert.equal(refused.status, 403);
+  const refusedCreate = await manageLogins(parent, { action: "create_child", studentId: "x", username: "intruder" });
+  assert.equal(refusedCreate.status, 403);
+});
+
+test("the tutor can give a child a login, which then works and sees only that child", async () => {
+  const tutor = await signedIn("tutor@sample.example");
+  const { data: ash } = await tutor.from("students").select("id, user_id").eq("full_name", "Ash Birch").single();
+  if (ash.user_id) await manageLogins(tutor, { action: "remove_login", userId: ash.user_id, studentId: ash.id });
+
+  const username = `ash.test.${Date.now().toString(36)}`;
+  const made = await manageLogins(tutor, { action: "create_child", studentId: ash.id, username });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  assert.match(made.body.temporaryPassword, /^[a-z0-9]{5}-[a-z0-9]{5}$/);
+
+  const child = client();
+  const { error } = await child.auth.signInWithPassword({
+    email: `${username}@portal-login.invalid`,
+    password: made.body.temporaryPassword,
+  });
+  assert.equal(error, null);
+  const { data: seen } = await child.from("students").select("full_name");
+  assert.deepEqual(names(seen), ["Ash Birch"]);
+
+  // A new password replaces the old one.
+  const reset = await manageLogins(tutor, { action: "reset_password", userId: made.body.userId });
+  assert.equal(reset.status, 200);
+  const stale = await client().auth.signInWithPassword({
+    email: `${username}@portal-login.invalid`,
+    password: made.body.temporaryPassword,
+  });
+  assert.ok(stale.error, "the old password must stop working");
+
+  // The tutor's own login can never be reset or removed through this function.
+  const { data: tutorUser } = await tutor.auth.getUser();
+  assert.equal((await manageLogins(tutor, { action: "reset_password", userId: tutorUser.user.id })).status, 404);
+
+  const removed = await manageLogins(tutor, { action: "remove_login", userId: made.body.userId, studentId: ash.id });
+  assert.equal(removed.status, 200);
+  const { data: after } = await tutor.from("students").select("user_id").eq("id", ash.id).single();
+  assert.equal(after.user_id, null);
+});

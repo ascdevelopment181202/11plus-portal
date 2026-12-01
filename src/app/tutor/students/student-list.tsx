@@ -1,12 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { KeyRound, Search } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import type { TutorStudent } from "@/lib/students";
 
-/** Current students as cards, with a box that filters by child or parent name as you type. */
-export function StudentList({ students }: { students: TutorStudent[] }) {
+const shortDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/London" });
+
+/** Students as cards, with a box that filters by child or parent name as you type. */
+export function StudentList({ students, left = false }: { students: TutorStudent[]; left?: boolean }) {
   const [query, setQuery] = useState("");
   const wanted = query.trim().toLowerCase();
   const shown = wanted
@@ -14,7 +17,7 @@ export function StudentList({ students }: { students: TutorStudent[] }) {
     : students;
 
   return (
-    <section aria-label="Current students">
+    <section aria-label={left ? "Ex-students" : "Current students"}>
       <div className="glass relative mb-5 flex items-center rounded-full">
         <Search aria-hidden="true" className="pointer-events-none absolute left-5 size-5 text-ink-soft" />
         <input
@@ -34,21 +37,29 @@ export function StudentList({ students }: { students: TutorStudent[] }) {
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {shown.map((student) => (
-            <li key={student.id} className="glass lift rounded-(--radius-panel) p-5">
-              <div className="flex items-start justify-between gap-3">
-                <Avatar name={student.fullName} size="lg" />
-                <span className="rounded-full bg-pen-tint px-3 py-1 text-[0.82rem] font-bold text-pen-dark">
-                  {student.yearGroup ?? "Year not set"}
-                </span>
-              </div>
-              <h2 className="mt-4 text-[1.25rem]">{student.fullName}</h2>
-              <p className="mt-1 text-[0.95rem] text-ink-soft">
-                {student.parents.length > 0 ? `Parent: ${student.parents.join(", ")}` : "No parent linked yet"}
-              </p>
-              <p className="mt-4 flex items-center gap-2 border-t border-hairline pt-3.5 text-[0.88rem] font-semibold text-ink-soft">
-                <KeyRound aria-hidden="true" className="size-4" />
-                {student.hasOwnLogin ? "Has their own login" : "Uses the parent login"}
-              </p>
+            <li key={student.id}>
+              <Link href={`/tutor/students/${student.id}`} className={`glass lift block h-full rounded-(--radius-panel) p-5 ${left ? "opacity-90" : ""}`}>
+                <div className="flex items-start justify-between gap-3">
+                  <span className={left ? "grayscale" : ""}>
+                    <Avatar name={student.fullName} size="lg" />
+                  </span>
+                  <span className={`rounded-full px-3 py-1 text-[0.82rem] font-bold ${left ? "bg-ink/10 text-ink" : "bg-pen-tint text-pen-dark"}`}>
+                    {left ? "Left" : (student.yearGroup ?? "Year not set")}
+                  </span>
+                </div>
+                <h2 className="mt-4 text-[1.25rem]">{student.fullName}</h2>
+                <p className="mt-1 text-[0.95rem] text-ink-soft">
+                  {student.parents.length > 0 ? `Parent: ${student.parents.join(", ")}` : "No parent linked yet"}
+                </p>
+                <p className="mt-4 flex items-center gap-2 border-t border-hairline pt-3.5 text-[0.88rem] font-semibold text-ink-soft">
+                  <KeyRound aria-hidden="true" className="size-4" />
+                  {left
+                    ? `Access off${student.leftAt ? ` since ${shortDate.format(new Date(student.leftAt))}` : ""}`
+                    : student.hasOwnLogin
+                      ? "Has their own login"
+                      : "Uses the parent login"}
+                </p>
+              </Link>
             </li>
           ))}
         </ul>

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Suspense } from "react";
 import { usePathname } from "next/navigation";
 import {
   CalendarDays,
@@ -23,10 +24,24 @@ const sections = [
   { href: "/tutor/settings", label: "Settings", icon: Settings },
 ] as const;
 
-/** One menu, two shapes: a side list on a computer, a floating bar at the bottom of a phone. */
+/**
+ * One menu, two shapes: a side list on a computer, a floating bar at the bottom of a phone.
+ * The links themselves are static. Only the "you are here" highlight needs the current
+ * address, so it is filled in a moment later on pages whose address is not known in advance.
+ */
 export function TutorNav() {
-  const pathname = usePathname();
+  return (
+    <Suspense fallback={<NavList pathname="" />}>
+      <ActiveNav />
+    </Suspense>
+  );
+}
 
+function ActiveNav() {
+  return <NavList pathname={usePathname()} />;
+}
+
+function NavList({ pathname }: { pathname: string }) {
   return (
     <nav aria-label="Main menu">
       <ul className="flex gap-1 overflow-x-auto p-1.5 lg:flex-col lg:gap-1 lg:overflow-visible lg:p-0">
