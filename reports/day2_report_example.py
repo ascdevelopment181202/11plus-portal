@@ -99,18 +99,13 @@ s.append(PageBreak())
 s.append(Paragraph("What it looks like",H1))
 s.append(Paragraph("On a computer: the Students screen with its two lists, adding a student, the sign-in details to pass on, and a student's page.",P))
 s.append(Spacer(1,6))
-s.append(Image("reports/out/day2-computer-screens.jpg",width=W,height=W*990/1530))
+s.append(Image("reports/out/day2-computer-screens.jpg",width=W*0.84,height=W*0.84*990/1530))
 s.append(Spacer(1,10))
 s.append(KeepTogether([Paragraph("On a phone: current students, ex-students, adding a student, and a student's page.",P),
-  Spacer(1,6), Image("reports/out/day2-phone-screens.jpg",width=W,height=W*944/1810)]))
+  Spacer(1,6), Image("reports/out/day2-phone-screens.jpg",width=W*0.84,height=W*0.84*944/1810)]))
 s.append(Spacer(1,4)); s.append(Paragraph("All names and details shown are made up for testing.",SM))
 
 blk=[Paragraph("What comes next",H1),
-     Paragraph("Tomorrow, Wednesday 2 December: the schedule, laid out like your Excel sheet. The whole month across the top, time slots down the side, one student per slot. A lesson can be confirmed, marked with a \"?\" or crossed out, and whole dates can be marked as not teaching.",P),
-     Paragraph("What I need from you",H1)]
-for i,t2 in enumerate(["Whether lesson notices should start as text messages, with WhatsApp added once it is approved.",
-                      "How you would like your invoices numbered.",
-                      "Roughly how many different videos you have, and how much space they take up on your hard drive."]):
-    blk.append(Paragraph("%d.  %s"%(i+1,t2),P))
+     Paragraph("Tomorrow, Wednesday 2 December: the schedule, laid out like your Excel sheet. The whole month across the top, time slots down the side, one student per slot. A lesson can be confirmed, marked with a \"?\" or crossed out, and whole dates can be marked as not teaching.",P)]
 s.append(KeepTogether(blk))
 doc.build(s,onFirstPage=deco,onLaterPages=deco)
