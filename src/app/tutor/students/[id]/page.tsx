@@ -5,6 +5,8 @@ import { CalendarDays, FileText, Pencil, PlayCircle, type LucideIcon } from "luc
 import { Avatar } from "@/components/avatar";
 import { BackLink } from "@/components/back-link";
 import { ConfirmButton } from "@/components/confirm-button";
+import { hourLabel, shortDay, todayInUK, weekdayName } from "@/lib/dates";
+import { listUpcomingLessons } from "@/lib/schedule";
 import { getStudentProfile } from "@/lib/students";
 import { setStudentStatus } from "../actions";
 import { ChildLoginPanel, ParentsPanel } from "./panels";
@@ -17,6 +19,11 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const student = await getStudentProfile(id);
   if (!student) notFound();
+  const upcoming = await listUpcomingLessons(todayInUK(), student.id);
+  const next = upcoming[0];
+  const lessonsText = next
+    ? `Next: ${weekdayName(next.day).slice(0, 3)} ${shortDay(next.day)}, ${hourLabel(next.startHour)}${next.status === "unconfirmed" ? " ?" : ""}. ${upcoming.length} coming up`
+    : "None booked yet";
 
   const left = student.status === "left";
   const firstName = student.fullName.split(" ")[0];
@@ -79,7 +86,7 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
         <h2 id="sent-heading" className="text-[1.25rem]">What {firstName} has been sent</h2>
         <p className="mt-1 text-ink-soft">A record of every lesson, piece of work and video for this student will build up here.</p>
         <dl className="mt-4 grid gap-3 sm:grid-cols-3">
-          <Record icon={CalendarDays} tint="bg-[#dfe7ff] text-[#3550b8]" label="Lessons" value="None booked yet" />
+          <Record icon={CalendarDays} tint="bg-[#dfe7ff] text-[#3550b8]" label="Lessons" value={lessonsText} />
           <Record icon={FileText} tint="bg-pen-tint text-pen-dark" label="Assignments" value="Nothing sent yet" />
           <Record icon={PlayCircle} tint="bg-[#ffe3d4] text-[#b4532a]" label="Videos" value="None sent yet" />
         </dl>

@@ -17,6 +17,14 @@ export function homePathFor(role: Role): string {
 }
 
 /**
+ * Names and roles change very rarely, so each person's profile is remembered for a minute
+ * on the server. This saves a database round trip on every screen. It only affects which
+ * screen someone is shown: what they can read or change is always decided by the database.
+ */
+const PROFILE_TTL_MS = 60_000;
+const profileCache = new Map<string, { user: CurrentUser; expires: number }>();
+
+/**
  * The signed-in person, or a redirect to the sign-in screen.
  * Wrapped in React's cache() so a page that asks several times makes one lookup.
  */
@@ -26,6 +34,9 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser> => {
   const userId = data?.claims?.sub;
   if (!userId) redirect("/login");
 
+  const remembered = profileCache.get(userId);
+  if (remembered && remembered.expires > Date.now()) return remembered.user;
+
   const { data: profile } = await supabase
     .from("profiles")
     .select("id, role, full_name")
@@ -33,7 +44,9 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser> => {
     .maybeSingle();
   if (!profile) redirect("/login?reason=no-profile");
 
-  return { id: profile.id, role: profile.role as Role, fullName: profile.full_name };
+  const user: CurrentUser = { id: profile.id, role: profile.role as Role, fullName: profile.full_name };
+  profileCache.set(userId, { user, expires: Date.now() + PROFILE_TTL_MS });
+  return user;
 });
 
 /**

@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { CalendarDays, FileText, PlayCircle, type LucideIcon } from "lucide-react";
 import { requireRole } from "@/lib/auth";
+import { hourLabel, longDayName, todayInUK } from "@/lib/dates";
+import { listUpcomingLessons, type Lesson } from "@/lib/schedule";
 import { listCurrentStudents } from "@/lib/students";
 import { Avatar } from "@/components/avatar";
 import { Brand } from "@/components/brand";
@@ -28,7 +30,7 @@ export default function FamilyHomePage() {
 
 async function FamilyHome() {
   const user = await requireRole("parent", "student");
-  const children = await listCurrentStudents();
+  const [children, upcoming] = await Promise.all([listCurrentStudents(), listUpcomingLessons(todayInUK())]);
   const firstName = user.fullName.split(" ")[0];
 
   if (children.length === 0) {
@@ -68,7 +70,7 @@ async function FamilyHome() {
               </div>
             )}
             <dl className="grid gap-2 p-2 sm:grid-cols-3">
-              <Tile icon={CalendarDays} tint="bg-[#dfe7ff] text-[#3550b8]" label="Next lesson" value="No lesson booked yet" />
+              <Tile icon={CalendarDays} tint="bg-[#dfe7ff] text-[#3550b8]" label="Next lesson" value={nextLessonText(upcoming.filter((lesson) => lesson.studentId === child.id))} />
               <Tile icon={FileText} tint="bg-pen-tint text-pen-dark" label="Homework" value="Nothing to do right now" />
               <Tile icon={PlayCircle} tint="bg-[#ffe3d4] text-[#b4532a]" label="Videos" value="No videos yet" />
             </dl>
@@ -77,6 +79,13 @@ async function FamilyHome() {
       </div>
     </>
   );
+}
+
+/** "Monday 7 December at 5:00pm", with a note if the family has not confirmed it yet. */
+function nextLessonText(lessons: Lesson[]): string {
+  const next = lessons[0];
+  if (!next) return "No lesson booked yet";
+  return `${longDayName(next.day)} at ${hourLabel(next.startHour)}${next.status === "unconfirmed" ? " (to be confirmed)" : ""}`;
 }
 
 function Tile({ icon: Icon, tint, label, value }: { icon: LucideIcon; tint: string; label: string; value: string }) {

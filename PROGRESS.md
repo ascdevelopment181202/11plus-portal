@@ -1,8 +1,60 @@
 # Progress log (newest first)
 
-## 2 Dec 2026: Day 3, Schedule. IN PROGRESS
-Being built in Ayush's own chat session this morning. If you are the scheduled daily run and you
-see this note, do NOT start day 3 or day 4: do nothing today except tell Ayush you found this note.
+## 2 Dec 2026: Day 3, Schedule. DONE
+
+Built
+- Schedule screen in her spreadsheet's layout: every date of the month across the top with the
+  weekday beneath, one-hour slots down the side, evenings (16:00 to 21:00) first, then the daytime
+  block (09:00 to 17:00 with the lunch break). The time column and date row stay in view while
+  scrolling. Her usual hours are tinted (evenings on weekdays, daytime at weekends) but any slot
+  can be used. Opens at today's column. Month switcher with previous, next and "This month".
+- One student per slot. Press a slot to choose the student and say whether the lesson is going
+  ahead, not confirmed (shown with a "?"), or not happening (crossed out, never charged). Press a
+  filled slot to change or remove it. First names are shown, as on her sheet.
+- Mark dates as not teaching: a run of dates is marked and every lesson on them is crossed out in
+  one go. "Teaching again" removes the mark and puts those lessons back exactly as they were.
+- Copy a week into the next one: a one-off copy when she presses the button. Nothing repeats by
+  itself. Filled slots and not-teaching dates are left alone.
+- Bring in a spreadsheet: reads an Excel file laid out like hers (dates across, times down, a name
+  per cell, "?" and struck-through names understood), matches names to current students, never
+  overwrites a filled slot, and lists any names it could not match.
+- Families: the home screen shows each child's next lesson, with "(to be confirmed)" where needed.
+  The student page shows the next lesson and how many are coming up.
+- Database: lessons (one per date and hour, with status) and not_teaching_days, with the usual
+  rules: the tutor manages all, a family reads only its own child's lessons
+  (`supabase/migrations/20261202000001_schedule_lessons.sql`). Sample lessons for December 2026.
+- Speed work: each person's profile is remembered on the server for a minute (saves a database
+  round trip per screen); the schedule title and month switcher appear at once and the grid
+  follows; the spreadsheet reader is only loaded when a sheet is brought in.
+- Fix: the three schedule tools keep their dates and week after a button is pressed.
+
+Checks run
+- Type check, lint, production build: pass.
+- Security rules test: 13 of 13 pass. New: a family sees only its own child's lessons and cannot
+  add, change or remove lessons or not-teaching dates; the parent of an ex-student sees no
+  lessons; two lessons cannot share a slot; 13:00 is not a slot.
+- Browser walkthrough at 1440x900 and 390x844: pass, no console errors. New on desktop, in an empty
+  month (March 2031): add a lesson (a student must be chosen), set it to not confirmed, not
+  happening and going ahead again, copy a week (and copy again: nothing duplicated), mark two
+  dates as not teaching and undo, bring in a spreadsheet with a "?" name, a crossed-out name, an
+  unknown name and a clash, remove a lesson, change month. A parent's home shows the next lesson.
+- Speed, measured from the test machine, which is a long way from the London database (about
+  0.15 to 0.2 s per database round trip): schedule title appears in 0.10 to 0.16 s and the grid in
+  about 0.45 s; Students fills in 0.23 to 0.45 s; sections without data yet, 0.07 to 0.23 s.
+  These should be faster once hosted next to the database.
+- Supabase security advisor: no database findings (same account-level note as before).
+- Screenshots reviewed at both sizes.
+
+Notes for later days
+- Lessons are stored as a UK date and a start hour (9 to 20, not 13). Invoices (day 12) charge only
+  status = confirmed; "unconfirmed" and "cancelled" are left off.
+- Follow-up polish: give the Students screen the same "title first, list follows" treatment.
+- Vercel preview still not set up.
+
+Needed from Ayush: unchanged (video hosting decision; who pays per-message charges before day 4's
+notices can be switched on; leaked password protection setting).
+Needed from the client: her choice of text or WhatsApp; how invoices should be numbered; how many
+different videos she has and their total size.
 
 ## 1 Dec 2026: Day 2, Students. DONE
 

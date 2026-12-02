@@ -154,3 +154,47 @@ test("the tutor can give a child a login, which then works and sees only that ch
   const { data: after } = await tutor.from("students").select("user_id").eq("id", ash.id).single();
   assert.equal(after.user_id, null);
 });
+
+// ---- Day 3: the schedule ----
+
+test("a family sees only its own child's lessons and cannot change the schedule", async () => {
+  const tutor = await signedIn("tutor@sample.example");
+  const { data: all } = await tutor.from("lessons").select("student_id, students(full_name)");
+  assert.ok(all.length > 5, "the tutor sees every lesson");
+
+  const parent = await signedIn("hazel.oakley@sample.example");
+  const { data: mine } = await parent.from("lessons").select("id, day, start_hour, students(full_name)");
+  assert.ok(mine.length > 0);
+  assert.ok(mine.every((lesson) => lesson.students.full_name === "Rowan Oakley"), "only Rowan's lessons");
+  const { data: closed } = await parent.from("not_teaching_days").select("*");
+  assert.deepEqual(closed, []);
+
+  const { data: rowan } = await parent.from("students").select("id").single();
+  const { error: insertError } = await parent.from("lessons").insert({ student_id: rowan.id, day: "2031-01-06", start_hour: 17 });
+  assert.ok(insertError, "a parent cannot add a lesson");
+  await parent.from("lessons").update({ status: "cancelled" }).eq("id", mine[0].id);
+  await parent.from("lessons").delete().eq("id", mine[0].id);
+  const { data: after } = await tutor.from("lessons").select("id, status").eq("id", mine[0].id).single();
+  assert.ok(after, "the lesson is still there");
+  const { error: closeError } = await parent.from("not_teaching_days").insert({ day: "2031-01-06" });
+  assert.ok(closeError, "a parent cannot mark dates as not teaching");
+});
+
+test("the parent of an ex-student sees no lessons", async () => {
+  const supabase = await signedIn("clementine.maple@sample.example");
+  const { data } = await supabase.from("lessons").select("id");
+  assert.deepEqual(data, []);
+});
+
+test("two lessons cannot share a slot, and the lunch hour is not a slot", async () => {
+  const tutor = await signedIn("tutor@sample.example");
+  const { data: students } = await tutor.from("students").select("id").eq("status", "current").limit(2);
+  await tutor.from("lessons").delete().eq("day", "2031-01-07");
+  const first = await tutor.from("lessons").insert({ student_id: students[0].id, day: "2031-01-07", start_hour: 17 });
+  assert.equal(first.error, null);
+  const second = await tutor.from("lessons").insert({ student_id: students[1].id, day: "2031-01-07", start_hour: 17 });
+  assert.ok(second.error, "the slot is already taken");
+  const lunch = await tutor.from("lessons").insert({ student_id: students[0].id, day: "2031-01-07", start_hour: 13 });
+  assert.ok(lunch.error, "13:00 is the lunch break");
+  await tutor.from("lessons").delete().eq("day", "2031-01-07");
+});
