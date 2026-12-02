@@ -49,7 +49,12 @@ Notes for later days
 - Lessons are stored as a UK date and a start hour (9 to 20, not 13). Invoices (day 12) charge only
   status = confirmed; "unconfirmed" and "cancelled" are left off.
 - Follow-up polish: give the Students screen the same "title first, list follows" treatment.
-- Vercel preview still not set up.
+- Hosting: Vercel project "11plus-portal" created on 2 Dec and linked to this repo, with the two
+  public settings from .env.example. It runs in London (vercel.json), next to the database. Every
+  push to main deploys. The vercel.app addresses are behind Vercel sign-in (the team default), so
+  the client cannot open them yet: that needs Ayush to add a custom domain or change the setting.
+- The repo is PUBLIC on GitHub. It holds no secrets and no real children's details, but it does
+  hold the client's name, email address and project plan. Ayush to make it private.
 
 Needed from Ayush: unchanged (video hosting decision; who pays per-message charges before day 4's
 notices can be switched on; leaked password protection setting).
