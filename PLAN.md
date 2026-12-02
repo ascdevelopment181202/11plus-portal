@@ -117,8 +117,20 @@ Video hosting, OPEN DECISION FOR AYUSH (do not choose or pay for a service in a 
 - Option B: a dedicated private video host with signed playback, integrated into the portal.
   Smoother playback and built for this, at a usage-based cost, and one more company that
   processes her data (to be listed in the data protection pack).
-- Needed from her to cost either option: how many different videos she has and their total size
-  on her hard drive, plus a typical length.
+- Her answer (2 Dec): about 400 videos now, each 1 to 3.5 minutes, and she keeps adding more. That
+  is roughly 400 to 1,400 minutes of video, about 900 minutes (15 hours) at the midpoint. Total
+  file size is still unknown.
+- Prices checked on 2 Dec 2026 (US dollars, from each provider's own pricing pages):
+  - Supabase: the free plan has 1 GB of file storage and a 50 MB limit per file, so it cannot hold
+    the videos. Pro is 25 dollars a month and includes 100 GB of file storage and 250 GB of
+    egress. Free projects are also paused after a week without activity, and daily backups come
+    with Pro, so Pro is needed before go-live whatever is decided about video.
+  - Cloudflare Stream: 5 dollars per 1,000 minutes stored and 1 dollar per 1,000 minutes
+    delivered, encoding included, file size irrelevant.
+  - Bunny Stream: storage 0.01 dollars per GB (Frankfurt), delivery 0.01 dollars per GB in Europe,
+    standard encoding and token authentication included, 1 dollar monthly minimum.
+- Recommendation given to Ayush: Supabase Pro for the portal itself, plus a dedicated video host
+  (Bunny Stream first choice: EU-based, cheapest, signed playback). Waiting for his decision.
 Build the video code behind one small storage interface (upload, get a short-lived playback link,
 delete) so the host can be swapped without touching the screens. Until Ayush decides, days 7 and 8
 are built and tested against the portal's own storage with a handful of small sample clips.
@@ -198,5 +210,4 @@ list, so year is entered later. Day 2 builds the screens for this; the import it
 ## Still needed from the client
 
 Received: sample schedule, sample invoice, student and parent list.
-Open: her choice between text message and WhatsApp; how invoices should be numbered; how many
-different videos she has and their total size.
+Open: her choice between text message and WhatsApp; how invoices should be numbered.
