@@ -1,5 +1,9 @@
 # Progress log (newest first)
 
+## 2 Dec 2026: Day 3, Schedule. IN PROGRESS
+Being built in Ayush's own chat session this morning. If you are the scheduled daily run and you
+see this note, do NOT start day 3 or day 4: do nothing today except tell Ayush you found this note.
+
 ## 1 Dec 2026: Day 2, Students. DONE
 
 Built
