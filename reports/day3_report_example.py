@@ -109,11 +109,6 @@ s.append(KeepTogether([Paragraph("On a phone: the schedule, and what a parent se
 s.append(Spacer(1,4)); s.append(Paragraph("All names and details shown are made up for testing.",SM))
 
 blk=[Paragraph("What comes next",H1),
-     Paragraph("Tomorrow, Thursday 3 December: messages and lesson notices. You will be able to write a message and choose exactly which students receive it, and see who has opened it. The portal will also prepare a notice to each parent for every lesson, to go by text message or WhatsApp.",P),
-     Paragraph("What I need from you",H1)]
-for i,t2 in enumerate(["Whether lesson notices should start as text messages, with WhatsApp added once it is approved.",
-                      "How you would like your invoices numbered.",
-                      "Roughly how many different videos you have, and how much space they take up on your hard drive."]):
-    blk.append(Paragraph("%d.  %s"%(i+1,t2),P))
+     Paragraph("Tomorrow, Thursday 3 December: messages and lesson notices. You will be able to write a message and choose exactly which students receive it, and see who has opened it. The portal will also prepare a notice to each parent for every lesson, to go by text message or WhatsApp.",P)]
 s.append(KeepTogether(blk))
 doc.build(s,onFirstPage=deco,onLaterPages=deco)

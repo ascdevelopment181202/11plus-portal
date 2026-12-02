@@ -128,7 +128,10 @@ are built and tested against the portal's own storage with a handful of small sa
 Each day's Gmail draft to the client carries ONE attachment: a single PDF report with everything in
 it, in the black and white ASC style. It covers what was built and what it means for her, where each
 requirement stands, how it was tested, screenshots of that day's screens on a computer and on a phone
-(inside the PDF, not as separate files), what comes next, and what is needed from her.
+(inside the PDF, not as separate files), and what comes next.
+From 2 Dec, at Ayush's request: do NOT include a "What I need from you" section or any questions
+to the client in the daily email or the PDF. Ayush raises open questions with her himself. Keep
+listing them in PROGRESS.md and in the note to Ayush only.
 `reports/day1_report_example.py` is the day 1 version (needs `pip install reportlab`); copy and adapt
 it each day. Use JPEG screenshots and keep the PDF under 3 MB, or the draft cannot be created.
 The email body is the short plain-English summary; the PDF holds the detail.
