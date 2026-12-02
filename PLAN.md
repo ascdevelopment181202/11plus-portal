@@ -130,7 +130,8 @@ it, in the black and white ASC style. It covers what was built and what it means
 requirement stands, how it was tested, screenshots of that day's screens on a computer and on a phone
 (inside the PDF, not as separate files), and what comes next.
 From 2 Dec, at Ayush's request: do NOT include a "What I need from you" section or any questions
-to the client in the daily email or the PDF. Ayush raises open questions with her himself. Keep
+to the client in the daily email or the PDF. Ayush raises open questions with her himself. Address each daily draft to both of her addresses:
+maithili@11plusbymaithili.co.uk and dmaithili@hotmail.com. Keep
 listing them in PROGRESS.md and in the note to Ayush only.
 `reports/day1_report_example.py` is the day 1 version (needs `pip install reportlab`); copy and adapt
 it each day. Use JPEG screenshots and keep the PDF under 3 MB, or the draft cannot be created.
