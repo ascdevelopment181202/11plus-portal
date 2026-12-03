@@ -12,7 +12,7 @@ import { TutorNav } from "./nav";
  */
 export default function TutorLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[18.5rem_1fr]">
+    <div className="min-h-dvh lg:grid lg:grid-cols-[18.5rem_minmax(0,1fr)]">
       {/* Phone: brand bar at the top. */}
       <header className="flex items-center justify-between px-5 pt-4 lg:hidden">
         <Brand />
@@ -33,7 +33,7 @@ export default function TutorLayout({ children }: { children: React.ReactNode })
         </div>
       </aside>
 
-      <main className="mx-auto w-full max-w-5xl px-5 pt-7 pb-32 sm:px-8 lg:px-10 lg:pt-12 lg:pb-12">
+      <main className="mx-auto w-full max-w-5xl min-w-0 px-5 pt-7 pb-32 sm:px-8 lg:px-10 lg:pt-12 lg:pb-12">
         <Suspense fallback={<ScreenSkeleton />}>
           <TutorOnly>{children}</TutorOnly>
         </Suspense>

@@ -1,5 +1,64 @@
 # Progress log (newest first)
 
+## 3 Dec 2026: Day 4, Messages and lesson notices. DONE
+
+Built
+- New "Messages" item in the tutor menu (the one agreed addition), with two lists: Sent messages and
+  Lesson notices.
+- Write a message: title, message, and a tick list of current students. Shortcut buttons tick
+  Everyone or a whole group (English, Maths); any mix can then be ticked or unticked by hand. The send
+  button says how many students it will go to. A mistake (no title, nobody ticked) keeps what was typed.
+- Each family sees only messages sent to its own child, on the home screen, newest first, with "New"
+  on unopened ones. Nobody can see who else received a message. A parent with two children sees which
+  child each message is for.
+- Opening a message records who opened it and when. The tutor sees, per message, exactly who it went
+  to and who has opened it, and a bar on the list ("Opened by 1 of 3").
+- "Take this message back" (asks first) removes it from every family's screen.
+- A student's page now shows how many messages they have been sent and when the latest was.
+- Lesson notices: choose dates and press "Prepare notices". One short note is written per parent per
+  lesson: a reminder (going ahead), a request to confirm (question mark), or "not going ahead, you
+  will not be charged" (crossed out). Pressing twice never duplicates. Every notice stays in a record
+  showing waiting or sent, with the time.
+- CHANGE ON THE DAY: the client chose EMAIL for notices (was: no email). Email is now the main route,
+  with text message and WhatsApp as optional extras. All three automatic switches are shown and are
+  OFF; the tutor cannot turn them on. Until a sending service is set up, each notice has "Open in
+  email" (her own email opens with address, subject and wording filled in), "Open in WhatsApp",
+  "Copy wording" and "I have sent this".
+- CHANGE ON THE DAY: the schedule grid now runs in clock order, 9am at the top down to the 8pm slot,
+  the same for every day (she found evenings-first confusing at weekends). Her usual hours are still
+  tinted. The spreadsheet import is unchanged and still reads her sheet layout.
+- Database: messages, message_recipients, message_reads, lesson_notices, notice_channels, all with
+  row-level security (migrations 20261203000001 and 20261203000002). Two sample messages added.
+
+Checks run
+- Type check, lint, production build: pass.
+- Security rules test: 16 of 16 pass. New: a family sees only messages sent to its own child and only
+  its own child's recipient row; cannot see when another family opened a message; cannot send, change
+  or remove a message, add itself to one, or mark a message it cannot read; the parent of an
+  ex-student sees none; notices and switches are tutor-only and the tutor cannot switch sending on.
+- Browser walkthrough at 1440x900 and 390x844: pass, no console errors. New on desktop: send with
+  nobody ticked (clear message, typing kept), Everyone on and off, send to one student, that parent
+  sees it as New on a phone-sized screen and opens it, another family does not see it, the tutor sees
+  "Opened by", take it back; prepare notices for two dates, prepare again (nothing duplicated), email
+  and WhatsApp links carry the right address and wording, mark one as sent, remove one.
+- Speed from the test machine: Messages title in 0.10 to 0.17 s, lists follow.
+- Supabase security advisor: no database findings (same account-level note as before).
+- Screenshots reviewed at both sizes. Fixed while reviewing: a long open message overflowed a phone
+  screen; the tutor layout could be pushed wide by the schedule table.
+
+Notes for later days
+- Automatic email needs: a sending service account (Ayush to create), DNS records on her domain so
+  mail arrives from her address, then a small send function and the switch turned on. The queue, the
+  wording and the sent record are already in place.
+- The e2e test must not be started while an old test server is still running on port 3111
+  (pkill -f next-server first), or it serves stale files.
+- Replies from parents to messages are out of scope unless she asks.
+
+Needed from Ayush: sending service for email notices (and whether to keep text/WhatsApp as paid
+extras); video hosting decision; repo to private; client access to the hosted link; leaked password
+protection setting.
+Needed from the client: how invoices should be numbered.
+
 ## 2 Dec 2026: Day 3, Schedule. DONE
 
 Built

@@ -3,11 +3,13 @@ import { Suspense } from "react";
 import { CalendarDays, FileText, PlayCircle, type LucideIcon } from "lucide-react";
 import { requireRole } from "@/lib/auth";
 import { hourLabel, longDayName, todayInUK } from "@/lib/dates";
+import { listMessagesForFamily } from "@/lib/messages";
 import { listUpcomingLessons, type Lesson } from "@/lib/schedule";
 import { listCurrentStudents } from "@/lib/students";
 import { Avatar } from "@/components/avatar";
 import { Brand } from "@/components/brand";
 import { SignOutButton } from "@/components/sign-out-button";
+import { MessageList } from "./message-list";
 
 export const metadata: Metadata = { title: "Home" };
 
@@ -30,7 +32,7 @@ export default function FamilyHomePage() {
 
 async function FamilyHome() {
   const user = await requireRole("parent", "student");
-  const [children, upcoming] = await Promise.all([listCurrentStudents(), listUpcomingLessons(todayInUK())]);
+  const [children, upcoming, messages] = await Promise.all([listCurrentStudents(), listUpcomingLessons(todayInUK()), listMessagesForFamily(user.id)]);
   const firstName = user.fullName.split(" ")[0];
 
   if (children.length === 0) {
@@ -76,6 +78,17 @@ async function FamilyHome() {
             </dl>
           </section>
         ))}
+
+        <section aria-labelledby="messages-heading" className="glass rounded-(--radius-panel) p-2">
+          <h2 id="messages-heading" className="px-4 pt-3 pb-1 text-[1.3rem]">
+            {isChild ? "Messages from your tutor" : "Messages from the tutor"}
+          </h2>
+          {messages.length > 0 ? (
+            <MessageList messages={messages} showNames={children.length > 1} />
+          ) : (
+            <p className="px-4 pt-1 pb-4 text-ink-soft">No messages yet. When your tutor sends one, it appears here.</p>
+          )}
+        </section>
       </div>
     </>
   );

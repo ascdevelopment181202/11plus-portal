@@ -64,7 +64,7 @@ export function NewStudentForm({ groups }: { groups: Group[] }) {
       <section className="glass rounded-(--radius-panel) p-6 sm:p-8">
         <h2 className="text-[1.25rem]">Parents</h2>
         <p className="mt-1 mb-5 text-ink-soft">
-          Each parent gets their own login. The email address is only used to sign in. Lesson notices go to the mobile number.
+          Each parent gets their own login. The email address is used to sign in and for lesson notices. The mobile number is for WhatsApp or text.
         </p>
         {[1, 2].map((n) => (
           <fieldset key={n} className={`grid gap-4 sm:grid-cols-3 ${n === 2 ? "mt-5 border-t border-hairline pt-5" : ""}`}>

@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarDays, FileText, Pencil, PlayCircle, type LucideIcon } from "lucide-react";
+import { CalendarDays, FileText, MessageSquareText, Pencil, PlayCircle, type LucideIcon } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { BackLink } from "@/components/back-link";
 import { ConfirmButton } from "@/components/confirm-button";
-import { hourLabel, shortDay, todayInUK, weekdayName } from "@/lib/dates";
+import { hourLabel, shortDay, stampUK, todayInUK, weekdayName } from "@/lib/dates";
+import { countMessagesForStudent } from "@/lib/messages";
 import { listUpcomingLessons } from "@/lib/schedule";
 import { getStudentProfile } from "@/lib/students";
 import { setStudentStatus } from "../actions";
@@ -19,7 +20,8 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const student = await getStudentProfile(id);
   if (!student) notFound();
-  const upcoming = await listUpcomingLessons(todayInUK(), student.id);
+  const [upcoming, sent] = await Promise.all([listUpcomingLessons(todayInUK(), student.id), countMessagesForStudent(student.id)]);
+  const messagesText = sent.count === 0 ? "None sent yet" : `${sent.count} sent, latest ${stampUK(sent.latest!)}`;
   const next = upcoming[0];
   const lessonsText = next
     ? `Next: ${weekdayName(next.day).slice(0, 3)} ${shortDay(next.day)}, ${hourLabel(next.startHour)}${next.status === "unconfirmed" ? " ?" : ""}. ${upcoming.length} coming up`
@@ -85,8 +87,9 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
       <section aria-labelledby="sent-heading" className="glass mt-5 rounded-(--radius-panel) p-5 sm:p-6">
         <h2 id="sent-heading" className="text-[1.25rem]">What {firstName} has been sent</h2>
         <p className="mt-1 text-ink-soft">A record of every lesson, piece of work and video for this student will build up here.</p>
-        <dl className="mt-4 grid gap-3 sm:grid-cols-3">
+        <dl className="mt-4 grid gap-3 sm:grid-cols-2">
           <Record icon={CalendarDays} tint="bg-[#dfe7ff] text-[#3550b8]" label="Lessons" value={lessonsText} />
+          <Record icon={MessageSquareText} tint="bg-[#ece4ff] text-[#5b3fb5]" label="Messages" value={messagesText} />
           <Record icon={FileText} tint="bg-pen-tint text-pen-dark" label="Assignments" value="Nothing sent yet" />
           <Record icon={PlayCircle} tint="bg-[#ffe3d4] text-[#b4532a]" label="Videos" value="None sent yet" />
         </dl>

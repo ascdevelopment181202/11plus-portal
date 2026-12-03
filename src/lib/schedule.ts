@@ -14,8 +14,6 @@ export type Lesson = {
 };
 
 /** Hours shown in each block of the grid, as on her spreadsheet. 13:00 is the lunch break. */
-export const EVENING_HOURS = [16, 17, 18, 19, 20];
-export const DAYTIME_HOURS = [9, 10, 11, 12, 14, 15, 16];
 export const ALL_HOURS = [9, 10, 11, 12, 14, 15, 16, 17, 18, 19, 20];
 
 type Row = {

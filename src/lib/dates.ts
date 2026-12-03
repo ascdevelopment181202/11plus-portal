@@ -72,3 +72,8 @@ export function hourLabel(hour: number): string {
 
 /** "17:00 - 18:00", the way the time column reads on her spreadsheet. */
 export const slotLabel = (hour: number) => `${pad(hour)}:00 - ${pad(hour + 1)}:00`;
+
+const stamp = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Europe/London" });
+
+/** "1 Dec, 6:30 pm" in UK time, for a saved moment such as when a message was sent or opened. */
+export const stampUK = (iso: string) => stamp.format(new Date(iso));

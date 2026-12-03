@@ -12,7 +12,7 @@ const env = loadEnv();
 const PORT = 3111;
 const BASE = `http://localhost:${PORT}`;
 const sizes = { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } };
-const MENU = ["Students", "Schedule", "Assignments", "Videos", "Mock tests", "Invoices", "Settings"];
+const MENU = ["Students", "Schedule", "Messages", "Assignments", "Videos", "Mock tests", "Invoices", "Settings"];
 const BANNED = ["Overview", "Progress", "Updates", "issue"];
 
 // A lesson for Rowan tomorrow at 9am, so a parent's "next lesson" has something certain to show.
@@ -38,10 +38,10 @@ async function signIn(page, name, password = env.DEMO_PASSWORD) {
 }
 
 async function run(label, size) {
-  const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+  const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox", "--lang=en-GB"], env: { ...process.env, LANGUAGE: "en_GB", LANG: "en_GB.UTF-8", LC_ALL: "en_GB.UTF-8" } }); // UK date boxes, as the client will see them
   const problems = [];
   const context = async () => {
-    const ctx = await browser.newContext({ viewport: size });
+    const ctx = await browser.newContext({ viewport: size, locale: "en-GB" });
     const page = await ctx.newPage();
     page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text()}`); });
     page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
@@ -51,7 +51,15 @@ async function run(label, size) {
     });
     return { ctx, page };
   };
-  const shot = (page, name) => page.screenshot({ path: `tests/screens/${label}-${name}.png`, fullPage: true });
+  // A picture of the whole screen. The window is made as tall as the page first, so fixed
+  // parts (the menu) sit where a person scrolling would see them.
+  const shot = async (page, name) => {
+    const before = page.viewportSize();
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    if (height > before.height) await page.setViewportSize({ width: before.width, height });
+    await page.screenshot({ path: `tests/screens/${label}-${name}.png` });
+    if (height > before.height) await page.setViewportSize(before);
+  };
   const noOverflow = async (page, where) => {
     const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.ok(over <= 0, `${label} ${where}: horizontal overflow of ${over}px`);
@@ -104,7 +112,7 @@ async function run(label, size) {
     }
     console.log(`${label} tutor navigation: ${timings.join(", ")}`);
     await shot(page, "tutor-settings");
-    for (const s of ["schedule","assignments","videos","mock-tests","invoices"]) { await page.goto(`${BASE}/tutor/${s}`); await page.getByRole("heading", { level: 1 }).waitFor(); await shot(page, `tutor-${s}`); }
+    for (const s of ["schedule","messages","assignments","videos","mock-tests","invoices"]) { await page.goto(`${BASE}/tutor/${s}`); await page.getByRole("heading", { level: 1 }).waitFor(); await page.waitForLoadState("networkidle"); await page.locator("[aria-busy=true]").waitFor({ state: "detached" }); await shot(page, `tutor-${s}`); }
     // The schedule: December 2026 holds the sample lessons.
     await page.goto(`${BASE}/tutor/schedule?month=2026-12`);
     await page.getByRole("heading", { name: "December 2026" }).waitFor();
@@ -114,6 +122,25 @@ async function run(label, size) {
     await shot(page, "tutor-schedule-month");
     await noOverflow(page, "schedule");
     if (label === "desktop") await scheduleWalkthrough(page, shot);
+
+    // Messages and lesson notices.
+    await page.goto(`${BASE}/tutor/messages`);
+    await page.getByRole("heading", { name: "Christmas break" }).waitFor();
+    await page.getByRole("heading", { name: "Bring your times tables sheet" }).waitFor();
+    await noOverflow(page, "messages");
+    await page.goto(`${BASE}/tutor/messages/new`);
+    await page.getByRole("heading", { name: "Write a message", level: 1 }).waitFor();
+    await page.getByRole("button", { name: "Everyone" }).click();
+    await page.getByText("Everyone: all 3 students").waitFor();
+    await page.getByLabel("Title").fill("No lesson next Monday");
+    await page.getByLabel("Message", { exact: true }).fill("I am away on Monday 14 December, so there is no lesson that day.\nWe carry on as normal the week after.");
+    await page.waitForTimeout(400); // let the colour change on the button finish before the picture
+    await shot(page, "tutor-message-write");
+    await noOverflow(page, "write a message");
+    await page.goto(`${BASE}/tutor/messages?show=notices`);
+    await page.getByRole("heading", { name: "Prepare notices for parents" }).waitFor();
+    await noOverflow(page, "lesson notices");
+    if (label === "desktop") await messagesWalkthrough(browser, page, shot);
 
     // Ex-students live in their own list.
     await page.goto(`${BASE}/tutor/students`);
@@ -168,6 +195,10 @@ async function run(label, size) {
     await page.getByRole("heading", { name: "Willow Birch" }).waitFor();
     await page.getByRole("heading", { name: "Ash Birch" }).waitFor();
     assert.ok(!(await page.locator("body").innerText()).includes("Rowan"), "Jasper must not see Rowan");
+    // Messages: both sample messages, each marked as new, and nothing written for another family.
+    await page.getByRole("button", { name: /Christmas break/ }).waitFor();
+    await page.getByRole("button", { name: /Bring your times tables sheet.*for Ash and Willow/s }).waitFor();
+    assert.ok(!(await page.locator("body").innerText()).includes("Only for Rowan"), "Jasper must not see a message for Rowan");
     await shot(page, "parent-two-children");
     await ctx.close();
   }
@@ -204,6 +235,117 @@ const asTutor = async () => {
   await supabase.auth.signInWithPassword({ email: "tutor@sample.example", password: env.DEMO_PASSWORD });
   return supabase;
 };
+
+/**
+ * Messages as the tutor would use them: write one, choose who gets it, check the right family
+ * sees it and nobody else does, see it recorded as opened, take it back. Then lesson notices.
+ */
+async function messagesWalkthrough(browser, page, shot) {
+  const supabase = await asTutor();
+  const subject = "Only for Rowan: mock test this Saturday";
+  const tidy = async () => {
+    await supabase.from("messages").delete().like("subject", "Only for Rowan %");
+    await supabase.from("lesson_notices").delete().gte("lesson_day", "2000-01-01"); // sample data has none
+  };
+  await tidy();
+  try {
+    // Nobody ticked: a clear message, and what was typed stays.
+    await page.goto(`${BASE}/tutor/messages/new`);
+    await page.waitForLoadState("networkidle");
+    await page.getByLabel("Title").fill(subject);
+    await page.getByLabel("Message", { exact: true }).fill("Please bring a pencil and a rubber.\nThe mock test starts at 10am and takes 50 minutes.");
+    await page.getByRole("button", { name: "Send message" }).click();
+    await page.locator("form [role=alert]").waitFor();
+    assert.match(await page.locator("form [role=alert]").innerText(), /at least one student/);
+    assert.equal(await page.getByLabel("Title").inputValue(), subject);
+
+    // The shortcuts tick and untick; then pick one student by hand.
+    await page.getByRole("button", { name: "Everyone" }).click();
+    await page.getByRole("button", { name: "Send to 3 students" }).waitFor();
+    await page.getByRole("button", { name: "Everyone" }).click();
+    await page.getByText("Nobody ticked yet").waitFor();
+    await page.getByLabel(/Rowan Oakley/).check();
+    await page.getByRole("button", { name: "Send to 1 student" }).click();
+    await page.getByText("Sent to 1 student. It is on their home screens now.").waitFor();
+    await page.getByText("Not opened yet").filter({ visible: true }).first().waitFor();
+    const messageUrl = page.url().split("?")[0];
+
+    // Rowan's parent sees it marked as new and opens it. Another family never sees it.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-GB" });
+      const visitor = await ctx.newPage();
+      await signIn(visitor, "hazel.oakley@sample.example");
+      await visitor.waitForURL(`${BASE}/home`);
+      const row = visitor.getByRole("button", { name: new RegExp(subject) });
+      await row.waitFor();
+      assert.match(await row.innerText(), /New/);
+      await shot(visitor, "parent-home-messages");
+      await row.click();
+      await visitor.getByText("Please bring a pencil and a rubber.").waitFor();
+      const over = await visitor.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      assert.ok(over <= 0, `an open message must fit a phone screen (overflow ${over}px)`);
+      await shot(visitor, "parent-home-message-open");
+      await visitor.waitForLoadState("networkidle");
+      await ctx.close();
+    }
+    {
+      const ctx = await browser.newContext();
+      const visitor = await ctx.newPage();
+      await signIn(visitor, "jasper.birch@sample.example");
+      await visitor.waitForURL(`${BASE}/home`);
+      await visitor.getByRole("button", { name: /Christmas break/ }).waitFor();
+      assert.ok(!(await visitor.locator("body").innerText()).includes(subject), "another family must not see it");
+      await ctx.close();
+    }
+
+    // The tutor now sees who opened it, and it is on the student's page.
+    await page.goto(messageUrl);
+    await page.getByText(/Opened by Hazel Oakley, /).waitFor();
+    await shot(page, "tutor-message-detail");
+    await page.goto(`${BASE}/tutor/messages`);
+    await page.getByRole("heading", { name: subject }).waitFor();
+    await shot(page, "tutor-messages");
+
+    // Taking it back asks first, then removes it from the family's screen.
+    await page.goto(messageUrl);
+    await page.getByRole("button", { name: "Take this message back" }).click();
+    await page.getByRole("button", { name: "Yes, remove it" }).click();
+    await page.waitForURL(`${BASE}/tutor/messages`);
+    await page.getByRole("heading", { name: "Christmas break" }).filter({ visible: true }).first().waitFor();
+    const { data: gone } = await supabase.from("messages").select("id").eq("subject", subject);
+    assert.deepEqual(gone, []);
+
+    // Lesson notices: one per parent per lesson, never duplicated, and a record of what was sent.
+    await page.goto(`${BASE}/tutor/messages?show=notices`);
+    await page.waitForLoadState("networkidle"); // the date boxes must be live before typing in them
+    await page.getByLabel("Lessons from").fill("2026-12-07");
+    await page.getByLabel(/^To/).fill("2026-12-08");
+    await page.getByRole("button", { name: "Prepare notices" }).click();
+    await page.getByText("2 notices prepared.").waitFor();
+    await page.getByText("Reminder from 11+ by Maithili: Rowan's lesson is on Monday 7 December at 5:00pm.").waitFor();
+    await page.getByText("Reminder from 11+ by Maithili: Willow's lesson is on Tuesday 8 December at 4:00pm.").waitFor();
+    assert.equal(await page.getByLabel("Lessons from").inputValue(), "2026-12-07");
+    await page.getByRole("button", { name: "Prepare notices" }).click();
+    await page.getByText(/Nothing new to prepare/).waitFor();
+    assert.equal(await page.getByText("Waiting to send").count(), 2);
+    const link = await page.getByRole("link", { name: "Open in WhatsApp" }).first().getAttribute("href");
+    assert.match(link, /^https:\/\/wa\.me\/447700900\d{3}\?text=Reminder/);
+    const mail = await page.getByRole("link", { name: "Open in email" }).first().getAttribute("href");
+    assert.match(mail, /^mailto:[a-z.]+@sample\.example\?subject=Lesson%20reminder&body=Reminder/);
+    await page.getByRole("button", { name: "I have sent this" }).first().click();
+    await page.getByText(/^Sent \d/).waitFor();
+    assert.equal(await page.getByText("Waiting to send").count(), 1);
+    await shot(page, "tutor-lesson-notices");
+    await page.getByRole("button", { name: /^Remove the notice/ }).first().click();
+    await page.getByRole("button", { name: /^Remove the notice/ }).nth(1).waitFor({ state: "detached" });
+    // Nothing is sent automatically: every switch is off and cannot be turned on from the tutor's login.
+    await supabase.from("notice_channels").update({ enabled: true }).eq("channel", "text");
+    const { data: channels } = await supabase.from("notice_channels").select("enabled");
+    assert.ok(channels.every((channel) => channel.enabled === false), "sending stays off");
+  } finally {
+    await tidy();
+  }
+}
 
 /** A small schedule sheet in her layout, for the import test: March 2031. */
 async function writeScheduleSheet(path) {

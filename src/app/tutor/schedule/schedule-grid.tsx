@@ -7,31 +7,19 @@ import type { Lesson, LessonStatus } from "@/lib/schedule";
 import { removeLesson, saveLesson } from "./actions";
 
 type Student = { id: string; fullName: string };
-type Row = { hour: number; block: "evening" | "daytime" } | { lunch: true } | { gap: true };
+type Row = { hour: number } | { lunch: true };
 
-/** The rows of the grid, in the order of her spreadsheet: evenings first, then the daytime block. */
-const ROWS: Row[] = [
-  ...[16, 17, 18, 19, 20].map((hour) => ({ hour, block: "evening" as const })),
-  { gap: true },
-  ...[9, 10, 11, 12].map((hour) => ({ hour, block: "daytime" as const })),
-  { lunch: true },
-  ...[14, 15, 16].map((hour) => ({ hour, block: "daytime" as const })),
-];
+/** The rows of the grid, in clock order like a normal calendar: 9am at the top, the last lesson at 8pm. */
+const ROWS: Row[] = [...[9, 10, 11, 12].map((hour) => ({ hour })), { lunch: true }, ...[14, 15, 16, 17, 18, 19, 20].map((hour) => ({ hour }))];
+
+/** Her usual hours, tinted green as a guide: from 4pm on weekdays, 9am to 5pm at weekends. */
+const isUsualHour = (day: string, hour: number) => (isWeekend(day) ? hour <= 16 : hour >= 16);
 
 const STATUS_LABELS: Record<LessonStatus, { label: string; help: string }> = {
   confirmed: { label: "Going ahead", help: "Charged on the invoice" },
   unconfirmed: { label: "Not confirmed ?", help: "Left off the invoice until confirmed" },
   cancelled: { label: "Not happening", help: "Crossed out and never charged" },
 };
-
-/**
- * 16:00 appears in both blocks on her sheet. A 4pm lesson is shown in the evening rows on
- * a weekday and in the daytime rows at the weekend, so it only ever appears once.
- */
-function showsHere(day: string, hour: number, block: "evening" | "daytime") {
-  if (hour !== 16) return true;
-  return isWeekend(day) ? block === "daytime" : block === "evening";
-}
 
 /** First names, as on her sheet. Two students with the same first name also get an initial. */
 function shortNames(students: Student[], lessons: Lesson[]) {
@@ -107,14 +95,6 @@ export function ScheduleGrid({
           </thead>
           <tbody>
             {ROWS.map((row, index) => {
-              if ("gap" in row) {
-                return (
-                  <tr key="gap" aria-hidden="true">
-                    <td className="sticky left-0 z-10 h-4 bg-white" />
-                    <td colSpan={days.length} className="h-4 border-y border-hairline bg-white/30" />
-                  </tr>
-                );
-              }
               if ("lunch" in row) {
                 return (
                   <tr key="lunch">
@@ -125,22 +105,20 @@ export function ScheduleGrid({
                   </tr>
                 );
               }
-              const { hour, block } = row;
+              const { hour } = row;
               return (
-                <tr key={`${block}-${hour}`}>
+                <tr key={hour}>
                   <th scope="row" className={`sticky left-0 z-10 bg-white px-3 py-0 text-left font-semibold whitespace-nowrap tabular-nums ${index === ROWS.length - 1 ? "rounded-bl-(--radius-panel)" : ""}`}>
                     {slotLabel(hour)}
                   </th>
                   {days.map((day) => {
-                    const here = showsHere(day, hour, block);
-                    const lesson = here ? bySlot.get(`${day}|${hour}`) : undefined;
-                    // Her usual hours: evenings on weekdays, daytime at weekends.
-                    const usual = here && (isWeekend(day) ? block === "daytime" : block === "evening");
+                    const lesson = bySlot.get(`${day}|${hour}`);
+                    const usual = isUsualHour(day, hour);
                     const isClosed = closed.has(day);
                     const label = `${longDayName(day)}, ${hourLabel(hour)}`;
                     return (
                       <td key={day} className={`h-12 border-t border-l border-hairline p-1 ${isClosed ? "bg-ink/5" : usual ? "bg-[#e3f4ec]/70" : "bg-[#e8eeff]/45"}`}>
-                        {!here ? null : lesson ? (
+                        {lesson ? (
                           <button
                             type="button"
                             onClick={() => setEditing({ day, hour })}

@@ -7,16 +7,18 @@ import {
   CalendarDays,
   ClipboardCheck,
   FileText,
+  MessageSquareText,
   PlayCircle,
   ReceiptText,
   Settings,
   Users,
 } from "lucide-react";
 
-/** The tutor's menu. These are the only sections the portal has. */
+/** The tutor's menu. These are the only sections the portal has. Messages was added at her request on 30 Nov. */
 const sections = [
   { href: "/tutor/students", label: "Students", icon: Users },
   { href: "/tutor/schedule", label: "Schedule", icon: CalendarDays },
+  { href: "/tutor/messages", label: "Messages", icon: MessageSquareText },
   { href: "/tutor/assignments", label: "Assignments", icon: FileText },
   { href: "/tutor/videos", label: "Videos", icon: PlayCircle },
   { href: "/tutor/mock-tests", label: "Mock tests", icon: ClipboardCheck },

@@ -198,3 +198,69 @@ test("two lessons cannot share a slot, and the lunch hour is not a slot", async 
   assert.ok(lunch.error, "13:00 is the lunch break");
   await tutor.from("lessons").delete().eq("day", "2031-01-07");
 });
+
+// ---- Day 4: messages and lesson notices ----
+
+test("a family sees only messages sent to its own child, and never who else received them", async () => {
+  const tutor = await signedIn("tutor@sample.example");
+  const { data: all } = await tutor.from("messages").select("id, subject");
+  const everyone = all.find((m) => m.subject === "Christmas break");
+  const birchOnly = all.find((m) => m.subject === "Bring your times tables sheet");
+  assert.ok(everyone && birchOnly, "the sample messages exist");
+
+  const hazel = await signedIn("hazel.oakley@sample.example");
+  const { data: hers } = await hazel.from("messages").select("subject");
+  assert.ok(hers.some((m) => m.subject === "Christmas break"));
+  assert.ok(!hers.some((m) => m.subject === "Bring your times tables sheet"), "not sent to Rowan");
+  const { data: rows } = await hazel.from("message_recipients").select("message_id, students(full_name)").eq("message_id", everyone.id);
+  assert.equal(rows.length, 1, "only her own child's row, not the other recipients");
+  assert.equal(rows[0].students.full_name, "Rowan Oakley");
+
+  const jasper = await signedIn("jasper.birch@sample.example");
+  const { data: his } = await jasper.from("messages").select("subject");
+  assert.ok(his.some((m) => m.subject === "Bring your times tables sheet"));
+  const { data: reads } = await jasper.from("message_reads").select("*");
+  const { data: me } = await jasper.auth.getUser();
+  assert.ok(reads.every((r) => r.user_id === me.user.id), "nobody sees when another family opened a message");
+
+  const leaver = await signedIn("clementine.maple@sample.example");
+  const { data: none } = await leaver.from("messages").select("id");
+  assert.deepEqual(none, []);
+});
+
+test("a family cannot send, change or remove messages, or mark a message that was not theirs", async () => {
+  const tutor = await signedIn("tutor@sample.example");
+  const { data: birchOnly } = await tutor.from("messages").select("id").eq("subject", "Bring your times tables sheet").single();
+  const { data: everyone } = await tutor.from("messages").select("id").eq("subject", "Christmas break").single();
+
+  const hazel = await signedIn("hazel.oakley@sample.example");
+  const { data: rowan } = await hazel.from("students").select("id").single();
+  assert.ok((await hazel.from("messages").insert({ subject: "Intruder", body: "x" })).error, "cannot send");
+  assert.ok((await hazel.from("message_recipients").insert({ message_id: birchOnly.id, student_id: rowan.id })).error, "cannot add herself");
+  await hazel.from("messages").update({ subject: "Changed" }).eq("id", everyone.id);
+  await hazel.from("messages").delete().eq("id", everyone.id);
+  await hazel.from("message_recipients").delete().eq("message_id", everyone.id);
+  const { data: still } = await tutor.from("messages").select("subject, message_recipients(student_id)").eq("id", everyone.id).single();
+  assert.equal(still.subject, "Christmas break");
+  assert.equal(still.message_recipients.length, 3);
+
+  assert.ok((await hazel.from("message_reads").insert({ message_id: birchOnly.id })).error, "cannot mark a message she cannot read");
+  const { data: jasper } = await tutor.from("profiles").select("id").eq("full_name", "Jasper Birch").single();
+  assert.ok((await hazel.from("message_reads").insert({ message_id: everyone.id, user_id: jasper.id })).error, "cannot mark as someone else");
+});
+
+test("lesson notices and their switches are for the tutor only, and the tutor cannot switch sending on", async () => {
+  const hazel = await signedIn("hazel.oakley@sample.example");
+  assert.deepEqual((await hazel.from("lesson_notices").select("id")).data, []);
+  assert.deepEqual((await hazel.from("notice_channels").select("*")).data, []);
+  const { data: rowan } = await hazel.from("students").select("id").single();
+  const { data: me } = await hazel.auth.getUser();
+  const attempt = await hazel.from("lesson_notices").insert({ student_id: rowan.id, parent_id: me.user.id, kind: "reminder", lesson_day: "2031-01-06", lesson_hour: 17, body: "x" });
+  assert.ok(attempt.error, "a parent cannot write a notice");
+
+  const tutor = await signedIn("tutor@sample.example");
+  await tutor.from("notice_channels").update({ enabled: true }).neq("channel", "");
+  const { data: channels } = await tutor.from("notice_channels").select("channel, enabled");
+  assert.equal(channels.length, 3);
+  assert.ok(channels.every((c) => c.enabled === false), "all stay off");
+});

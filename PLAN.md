@@ -78,7 +78,16 @@ for the menu, cards and bars; deep ink text; one green for actions and the curre
 - 30 Nov: there are no files, worksheets or videos on her current portal; they are on her hard drive.
   Moving across in week 3 is only a list of students and parents (name, year, current or left, parent
   name, parent mobile, parent email for sign-in only). She uploads worksheets and videos herself.
-- Email addresses are used for parent sign-in only, never for notifications.
+- (Superseded on 3 Dec, see below.) Email addresses are used for parent sign-in only, never for notifications.
+- 3 Dec: she has now CHOSEN EMAIL for lesson notices, which reverses her 30 Nov answer. Email is the main
+  route. Text message and WhatsApp stay in the portal as optional extras, switched off. Automatic email
+  needs a sending service and DNS records on her domain (set up by Ayush), so its switch is also off for
+  now. Until then each notice has "Open in email", which opens her own email with the address, subject
+  and wording filled in, and "I have sent this" to record it. Parents' email addresses therefore matter
+  for notices as well as sign-in.
+- 3 Dec: she asked for the schedule to read like a normal calendar: 9am at the top, running down in clock
+  order to the 8pm slot, the same for every day. Done on day 4. The spreadsheet import still reads her
+  own sheet layout (evenings first), so nothing changes for her files.
 - 30 Nov: NEW REQUEST, a message board where she can pick and choose which students receive each
   message (her current portal's board sends to everyone). Agreed. Built on day 4 together with lesson
   notifications, because both are "write once, choose recipients, record who received it". Scope:
@@ -210,4 +219,4 @@ list, so year is entered later. Day 2 builds the screens for this; the import it
 ## Still needed from the client
 
 Received: sample schedule, sample invoice, student and parent list.
-Open: her choice between text message and WhatsApp; how invoices should be numbered.
+Open: how invoices should be numbered. (Notices: she chose email on 3 Dec.)
