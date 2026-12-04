@@ -322,13 +322,15 @@ async function libraryWalkthrough(browser, page, shot) {
     await page.waitForLoadState("networkidle");
     await page.getByLabel("Note for the family (optional)").fill("Please try these two before Friday.");
     await page.getByLabel("To finish by (optional)").fill("2026-12-11");
+    await page.getByLabel(/Rowan Oakley/).check();
+    await page.waitForTimeout(300);
+    await shot(page, "tutor-assign");
+    await page.getByLabel(/Rowan Oakley/).uncheck();
     await page.getByRole("button", { name: "Give to students" }).click();
     await page.locator("form [role=alert]").waitFor();
     assert.match(await page.locator("form [role=alert]").innerText(), /at least one student/);
     assert.equal(await page.getByLabel("Note for the family (optional)").inputValue(), "Please try these two before Friday.");
     await page.getByLabel(/Rowan Oakley/).check();
-    await page.waitForTimeout(300);
-    await shot(page, "tutor-assign");
     await page.getByRole("button", { name: "Give to 1 student" }).click();
     await page.getByText("2 worksheets given to 1 student. It is on their home screens now.").waitFor();
 
