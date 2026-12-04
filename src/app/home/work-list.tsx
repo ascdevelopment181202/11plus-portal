@@ -1,0 +1,53 @@
+"use client";
+
+import { useState } from "react";
+import { Download, ExternalLink, FileText } from "lucide-react";
+import { longDayName, stampUK } from "@/lib/dates";
+import { sizeLabel, typeLabel } from "@/lib/files";
+import type { FamilyWork } from "@/lib/library";
+
+const button = "inline-flex h-11 items-center gap-2 rounded-full px-4 text-[0.92rem] font-semibold";
+
+/** The worksheets one child has been given. Opening or downloading one records that it has been seen. */
+export function WorkList({ work }: { work: FamilyWork[] }) {
+  const [seen, setSeen] = useState<Set<string>>(new Set());
+  const markSeen = (id: string) => setSeen((current) => new Set(current).add(id));
+
+  return (
+    <ul className="flex flex-col gap-2">
+      {work.map((entry) => {
+        const isNew = entry.unopened && !seen.has(entry.assignmentId);
+        return (
+          <li key={entry.assignmentId} className="min-w-0 rounded-(--radius-card) bg-white/55 p-4">
+            <div className="flex items-start gap-3.5">
+              <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-[14px] bg-pen-tint text-pen-dark">
+                <FileText aria-hidden="true" className="size-5" strokeWidth={1.9} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <h4 className={`text-[1.05rem] leading-snug break-words ${isNew ? "font-extrabold" : "font-bold"}`}>
+                  {entry.title}
+                  {isNew ? <span className="ml-2 rounded-full bg-pen px-2 py-0.5 align-middle text-[0.72rem] font-bold text-white">New</span> : null}
+                </h4>
+                <p className="text-[0.88rem] text-ink-soft">
+                  Given {stampUK(entry.assignedAt)} · {typeLabel(entry.fileName)}, {sizeLabel(entry.sizeBytes)}
+                </p>
+                {entry.dueOn ? <p className="mt-0.5 text-[0.92rem] font-semibold">To finish by {longDayName(entry.dueOn)}</p> : null}
+                {entry.note ? <p className="mt-1.5 text-[0.98rem] break-words whitespace-pre-line">{entry.note}</p> : null}
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <a href={`/files/${entry.assignmentId}`} target="_blank" rel="noreferrer" onClick={() => markSeen(entry.assignmentId)} className={`${button} bg-pen text-white hover:bg-pen-dark`} aria-label={`Open ${entry.title} to read or print`}>
+                <ExternalLink aria-hidden="true" className="size-4.5" />
+                Open to read or print
+              </a>
+              <a href={`/files/${entry.assignmentId}?download=1`} onClick={() => markSeen(entry.assignmentId)} className={`${button} border border-hairline bg-white/70 hover:bg-white`} aria-label={`Download ${entry.title}`}>
+                <Download aria-hidden="true" className="size-4.5" />
+                Download
+              </a>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

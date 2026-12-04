@@ -1,5 +1,65 @@
 # Progress log (newest first)
 
+## 4 Dec 2026: Day 5, the worksheet library and giving work to students. DONE
+
+Built
+- Assignments now has two lists: "Library" and "Given to students".
+- Library: add many files in one go (drop them in or choose them), with a progress bar per file. Each
+  gets a title (suggested from the file name, editable), and the batch gets a folder (pick one or type
+  a new one), an optional topic and year group. PDF, Word, Excel, PowerPoint, pictures and text files,
+  up to 25 MB each. Files go straight from the browser into private storage (signed one-off upload
+  address), so nothing large passes through the website.
+- Finding things: search across name, folder, topic, year and file name; folder buttons with counts.
+- Each library item shows how many students it has been given to. Edit title, folder, topic or year
+  without touching the file. Remove from the library asks first and says how many students lose it.
+  Empty folders tidy themselves away.
+- Giving work: tick one or many worksheets, press "Give to students", then the same pick-and-choose
+  list as messages (Everyone, a group, any mix). Optional note and "to finish by" date. Nothing is
+  copied: an assignment is a link to the one stored file.
+- "Given to students": each send is one card (what, to whom, when, due date, how many opened). Open it
+  to see per student and per worksheet who opened it and when. Take one back, or the whole send.
+- Families: each child's card on the home screen lists their worksheets, newest first, with New on
+  unopened ones, the note and due date, and two buttons: "Open to read or print" and "Download".
+- A student's page lists every worksheet given to them and whether it was opened.
+- Files have no public address. /files/<id> checks the person and the database rules, records the
+  open, then redirects to a private link that lasts one minute.
+- The student tick list is now one shared component (src/components/student-picker.tsx) used by
+  messages and assignments.
+- Database: library_folders, library_items, assignments, assignment_opens, a private storage bucket
+  "library", and storage rules (migration 20261204000001). Six made-up sample worksheets and two
+  sample sends are added by `node tests/seed-library.mjs` (safe to run again).
+
+Checks run
+- Type check, lint, production build: pass.
+- Security rules test: 19 of 19 pass. New: a family sees only work given to its own child and nothing
+  else in the library, not even the folders; a stored file opens only for the family it was given to
+  and stops the moment it is taken back; a family cannot upload, replace or delete files, give itself
+  work, change the library, or mark another family's work as opened; a signed-out visitor gets nothing.
+- Browser walkthrough at 1440x900 and 390x844: pass, no console errors. New on desktop: search and
+  folder filter, upload a PDF and reject an .exe, the stored size and type are read back from storage,
+  edit the title, tutor opens the file, give two worksheets to one student (nobody ticked is refused,
+  note kept), the parent on a phone-sized screen sees both as New and receives the real PDF, download
+  comes as an attachment, another family and a signed-out visitor are refused at the exact address,
+  the tutor sees "Opened by", take one back (family loses it at once, library keeps it), take the rest
+  back, remove the file (gone from storage too).
+- Speed from the test machine: Assignments title in 0.12 to 0.2 s, lists follow.
+- Supabase security advisor: no database findings (same account-level note as before).
+- Screenshots reviewed at both sizes. Fixed while reviewing: the library ran off the side of a phone
+  screen (folder buttons), now scrolls within its own row.
+
+Notes for later days
+- Day 6 (repeated assignments, delivery record): the per-send record and per-student record exist
+  already. Still to do: give the same worksheet again on a repeat (for example every week), a clear
+  view per worksheet of everyone who has had it, and warning before giving something a student
+  already has.
+- Day 7 videos use the same library tables (kind = 'video') and the same assignments. Video files
+  need the bigger upload limit and resumable uploads, so they must NOT reuse the 25 MB bucket rule.
+- Storage on the free plan is 1 GB in total. Fine for worksheets, not for videos (see PLAN.md).
+
+Needed from Ayush: sending service for email notices; video hosting decision; repo to private; client
+access to the hosted link; leaked password protection setting.
+Needed from the client: how invoices should be numbered.
+
 ## 3 Dec 2026: Day 4, Messages and lesson notices. DONE
 
 Built

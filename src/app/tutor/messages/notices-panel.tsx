@@ -26,7 +26,7 @@ export function NoticesPanel({ notices, channels, tomorrow }: { notices: Notice[
   const days = [...new Set(notices.map((notice) => notice.lessonDay))];
 
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-1 gap-5">
       <section aria-labelledby="prepare-heading" className="glass rounded-(--radius-panel) p-5 sm:p-6">
         <h2 id="prepare-heading" className="text-[1.25rem]">Prepare notices for parents</h2>
         <p className="mt-1 max-w-[62ch] text-ink-soft">

@@ -5,7 +5,8 @@ import { CalendarDays, FileText, MessageSquareText, Pencil, PlayCircle, type Luc
 import { Avatar } from "@/components/avatar";
 import { BackLink } from "@/components/back-link";
 import { ConfirmButton } from "@/components/confirm-button";
-import { hourLabel, shortDay, stampUK, todayInUK, weekdayName } from "@/lib/dates";
+import { hourLabel, longDayName, shortDay, stampUK, todayInUK, weekdayName } from "@/lib/dates";
+import { listWorkForStudent } from "@/lib/library";
 import { countMessagesForStudent } from "@/lib/messages";
 import { listUpcomingLessons } from "@/lib/schedule";
 import { getStudentProfile } from "@/lib/students";
@@ -20,7 +21,9 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const student = await getStudentProfile(id);
   if (!student) notFound();
-  const [upcoming, sent] = await Promise.all([listUpcomingLessons(todayInUK(), student.id), countMessagesForStudent(student.id)]);
+  const [upcoming, sent, work] = await Promise.all([listUpcomingLessons(todayInUK(), student.id), countMessagesForStudent(student.id), listWorkForStudent(student.id)]);
+  const workOpened = work.filter((entry) => entry.openedBy.length > 0).length;
+  const workText = work.length === 0 ? "Nothing given yet" : `${work.length} given, ${workOpened} opened`;
   const messagesText = sent.count === 0 ? "None sent yet" : `${sent.count} sent, latest ${stampUK(sent.latest!)}`;
   const next = upcoming[0];
   const lessonsText = next
@@ -90,9 +93,32 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
         <dl className="mt-4 grid gap-3 sm:grid-cols-2">
           <Record icon={CalendarDays} tint="bg-[#dfe7ff] text-[#3550b8]" label="Lessons" value={lessonsText} />
           <Record icon={MessageSquareText} tint="bg-[#ece4ff] text-[#5b3fb5]" label="Messages" value={messagesText} />
-          <Record icon={FileText} tint="bg-pen-tint text-pen-dark" label="Assignments" value="Nothing sent yet" />
+          <Record icon={FileText} tint="bg-pen-tint text-pen-dark" label="Assignments" value={workText} />
           <Record icon={PlayCircle} tint="bg-[#ffe3d4] text-[#b4532a]" label="Videos" value="None sent yet" />
         </dl>
+        {work.length > 0 ? (
+          <>
+            <h3 className="mt-6 text-[1.08rem]">Worksheets given to {firstName}</h3>
+            <ul className="mt-2 grid gap-1.5">
+              {work.map((entry) => (
+                <li key={entry.assignmentId} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-(--radius-card) bg-white/55 px-4 py-3">
+                  <p className="min-w-0 basis-64 grow">
+                    <a href={`/files/${entry.assignmentId}`} target="_blank" rel="noreferrer" className="font-bold hover:text-pen-dark">
+                      {entry.title}
+                    </a>
+                    <span className="block text-[0.88rem] text-ink-soft">
+                      Given {stampUK(entry.assignedAt)}
+                      {entry.dueOn ? `, to finish by ${longDayName(entry.dueOn)}` : ""}
+                    </span>
+                  </p>
+                  <p className={`text-[0.9rem] ${entry.openedBy.length > 0 ? "font-semibold text-pen-dark" : "text-ink-soft"}`}>
+                    {entry.openedBy.length > 0 ? `Opened by ${entry.openedBy.map((reader) => `${reader.name}, ${stampUK(reader.at)}`).join("; ")}` : "Not opened yet"}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
       </section>
     </>
   );

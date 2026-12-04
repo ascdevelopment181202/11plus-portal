@@ -1,8 +1,14 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { CalendarDays, FileText, PlayCircle, type LucideIcon } from "lucide-react";
+import {
+  CalendarDays,
+  FileText,
+  PlayCircle,
+  type LucideIcon,
+} from "lucide-react";
 import { requireRole } from "@/lib/auth";
 import { hourLabel, longDayName, todayInUK } from "@/lib/dates";
+import { listWorkForFamily, type FamilyWork } from "@/lib/library";
 import { listMessagesForFamily } from "@/lib/messages";
 import { listUpcomingLessons, type Lesson } from "@/lib/schedule";
 import { listCurrentStudents } from "@/lib/students";
@@ -10,6 +16,7 @@ import { Avatar } from "@/components/avatar";
 import { Brand } from "@/components/brand";
 import { SignOutButton } from "@/components/sign-out-button";
 import { MessageList } from "./message-list";
+import { WorkList } from "./work-list";
 
 export const metadata: Metadata = { title: "Home" };
 
@@ -32,7 +39,12 @@ export default function FamilyHomePage() {
 
 async function FamilyHome() {
   const user = await requireRole("parent", "student");
-  const [children, upcoming, messages] = await Promise.all([listCurrentStudents(), listUpcomingLessons(todayInUK()), listMessagesForFamily(user.id)]);
+  const [children, upcoming, messages, work] = await Promise.all([
+    listCurrentStudents(),
+    listUpcomingLessons(todayInUK()),
+    listMessagesForFamily(user.id),
+    listWorkForFamily(user.id),
+  ]);
   const firstName = user.fullName.split(" ")[0];
 
   if (children.length === 0) {
@@ -40,10 +52,12 @@ async function FamilyHome() {
       <>
         <h1 className="mt-6 text-[2.2rem]">Hello, {firstName}</h1>
         <div className="glass mt-7 rounded-(--radius-panel) p-7">
-          <h2 className="text-[1.3rem]">There is nothing to show on this account</h2>
+          <h2 className="text-[1.3rem]">
+            There is nothing to show on this account
+          </h2>
           <p className="mt-2 text-ink-soft">
-            This usually means lessons have finished. If you think this is a mistake, message your
-            tutor.
+            This usually means lessons have finished. If you think this is a
+            mistake, message your tutor.
           </p>
         </div>
       </>
@@ -54,39 +68,86 @@ async function FamilyHome() {
 
   return (
     <>
-      <h1 className="mt-6 text-[2.4rem] sm:text-[2.9rem]">Hello, {firstName}</h1>
+      <h1 className="mt-6 text-[2.4rem] sm:text-[2.9rem]">
+        Hello, {firstName}
+      </h1>
       <p className="mt-1.5 text-[1.05rem] text-ink-soft">
-        {isChild ? "Here is what you have to do." : "Here is what is coming up for your family."}
+        {isChild
+          ? "Here is what you have to do."
+          : "Here is what is coming up for your family."}
       </p>
 
       <div className="mt-7 space-y-5">
-        {children.map((child) => (
-          <section key={child.id} aria-label={child.fullName} className="glass rounded-(--radius-panel) p-2">
-            {isChild ? null : (
-              <div className="flex items-center gap-3.5 px-4 pt-3 pb-1">
-                <Avatar name={child.fullName} size="lg" />
-                <div className="min-w-0">
-                  <h2 className="truncate text-[1.3rem]">{child.fullName}</h2>
-                  {child.yearGroup ? <p className="text-[0.92rem] text-ink-soft">{child.yearGroup}</p> : null}
+        {children.map((child) => {
+          const theirs = work.filter((entry) => entry.studentId === child.id);
+          return (
+            <section
+              key={child.id}
+              aria-label={child.fullName}
+              className="glass rounded-(--radius-panel) p-2"
+            >
+              {isChild ? null : (
+                <div className="flex items-center gap-3.5 px-4 pt-3 pb-1">
+                  <Avatar name={child.fullName} size="lg" />
+                  <div className="min-w-0">
+                    <h2 className="truncate text-[1.3rem]">{child.fullName}</h2>
+                    {child.yearGroup ? (
+                      <p className="text-[0.92rem] text-ink-soft">
+                        {child.yearGroup}
+                      </p>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
-            )}
-            <dl className="grid gap-2 p-2 sm:grid-cols-3">
-              <Tile icon={CalendarDays} tint="bg-[#dfe7ff] text-[#3550b8]" label="Next lesson" value={nextLessonText(upcoming.filter((lesson) => lesson.studentId === child.id))} />
-              <Tile icon={FileText} tint="bg-pen-tint text-pen-dark" label="Homework" value="Nothing to do right now" />
-              <Tile icon={PlayCircle} tint="bg-[#ffe3d4] text-[#b4532a]" label="Videos" value="No videos yet" />
-            </dl>
-          </section>
-        ))}
+              )}
+              <dl className="grid gap-2 p-2 sm:grid-cols-3">
+                <Tile
+                  icon={CalendarDays}
+                  tint="bg-[#dfe7ff] text-[#3550b8]"
+                  label="Next lesson"
+                  value={nextLessonText(
+                    upcoming.filter((lesson) => lesson.studentId === child.id),
+                  )}
+                />
+                <Tile
+                  icon={FileText}
+                  tint="bg-pen-tint text-pen-dark"
+                  label="Worksheets"
+                  value={worksheetsText(theirs)}
+                />
+                <Tile
+                  icon={PlayCircle}
+                  tint="bg-[#ffe3d4] text-[#b4532a]"
+                  label="Videos"
+                  value="No videos yet"
+                />
+              </dl>
+              {theirs.length > 0 ? (
+                <div className="px-2 pb-2">
+                  <h3 className="px-2 pt-2 pb-2 text-[1.1rem]">
+                    {isChild
+                      ? "Your worksheets"
+                      : `${child.fullName.split(" ")[0]}'s worksheets`}
+                  </h3>
+                  <WorkList work={theirs} />
+                </div>
+              ) : null}
+            </section>
+          );
+        })}
 
-        <section aria-labelledby="messages-heading" className="glass rounded-(--radius-panel) p-2">
+        <section
+          aria-labelledby="messages-heading"
+          className="glass rounded-(--radius-panel) p-2"
+        >
           <h2 id="messages-heading" className="px-4 pt-3 pb-1 text-[1.3rem]">
             {isChild ? "Messages from your tutor" : "Messages from the tutor"}
           </h2>
           {messages.length > 0 ? (
             <MessageList messages={messages} showNames={children.length > 1} />
           ) : (
-            <p className="px-4 pt-1 pb-4 text-ink-soft">No messages yet. When your tutor sends one, it appears here.</p>
+            <p className="px-4 pt-1 pb-4 text-ink-soft">
+              No messages yet. When your tutor sends one, it appears here.
+            </p>
           )}
         </section>
       </div>
@@ -101,10 +162,28 @@ function nextLessonText(lessons: Lesson[]): string {
   return `${longDayName(next.day)} at ${hourLabel(next.startHour)}${next.status === "unconfirmed" ? " (to be confirmed)" : ""}`;
 }
 
-function Tile({ icon: Icon, tint, label, value }: { icon: LucideIcon; tint: string; label: string; value: string }) {
+function worksheetsText(work: FamilyWork[]): string {
+  if (work.length === 0) return "Nothing given yet";
+  const fresh = work.filter((entry) => entry.unopened).length;
+  return `${work.length} ${work.length === 1 ? "worksheet" : "worksheets"}${fresh > 0 ? `, ${fresh} new` : ""}`;
+}
+
+function Tile({
+  icon: Icon,
+  tint,
+  label,
+  value,
+}: {
+  icon: LucideIcon;
+  tint: string;
+  label: string;
+  value: string;
+}) {
   return (
     <div className="flex items-center gap-3.5 rounded-(--radius-card) bg-white/55 p-4 sm:flex-col sm:items-start sm:gap-4">
-      <span className={`inline-flex size-12 shrink-0 items-center justify-center rounded-[15px] ${tint}`}>
+      <span
+        className={`inline-flex size-12 shrink-0 items-center justify-center rounded-[15px] ${tint}`}
+      >
         <Icon aria-hidden="true" className="size-6" strokeWidth={1.9} />
       </span>
       <div className="min-w-0">

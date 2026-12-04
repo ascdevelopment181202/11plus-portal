@@ -1,18 +1,156 @@
 import type { Metadata } from "next";
-import { FileText } from "lucide-react";
-import { PageHeader } from "@/components/page-header";
+import Link from "next/link";
+import { Suspense } from "react";
+import { CheckCheck, Clock, FileText } from "lucide-react";
+import { ConfirmButton } from "@/components/confirm-button";
 import { EmptyState } from "@/components/empty-state";
 import { AssignmentsPreview } from "@/components/section-previews";
+import { longDayName, stampUK } from "@/lib/dates";
+import { getLibrary, listSends, type Send } from "@/lib/library";
+import { takeBack } from "./actions";
+import { LibraryPanel } from "./library-panel";
 
 export const metadata: Metadata = { title: "Assignments" };
 
-export default function Page() {
+export default async function AssignmentsPage({ searchParams }: { searchParams: Promise<{ show?: string; given?: string }> }) {
+  const { show, given } = await searchParams;
+  const showingSent = show === "sent";
+
   return (
     <>
-      <PageHeader title="Assignments" lead="Worksheets and homework you have sent." />
-      <EmptyState icon={FileText} title="Nothing sent yet" preview={<AssignmentsPreview />}>
-        <p>Send several files at once to one student or a whole group. You will see exactly which families received each one.</p>
-      </EmptyState>
+      <header className="mb-6">
+        <h1 className="text-[2.2rem] sm:text-[2.7rem]">Assignments</h1>
+        <p className="mt-1.5 max-w-[60ch] text-[1.02rem] text-ink-soft">
+          Keep every worksheet in one library. Upload it once, then give it to any student or group as often as you like.
+        </p>
+      </header>
+
+      {/* The title appears at once; the lists follow as soon as they arrive. */}
+      <Suspense
+        key={showingSent ? "sent" : "library"}
+        fallback={
+          <div aria-busy="true" aria-label="Loading">
+            <div className="skeleton h-14 w-72 max-w-full rounded-full!" />
+            <div className="skeleton mt-5 h-28 w-full rounded-(--radius-panel)!" />
+            <div className="skeleton mt-5 h-64 w-full rounded-(--radius-panel)!" />
+          </div>
+        }
+      >
+        <Lists showingSent={showingSent} given={given} />
+      </Suspense>
     </>
+  );
+}
+
+async function Lists({ showingSent, given }: { showingSent: boolean; given?: string }) {
+  const [{ items, folders }, sends] = await Promise.all([getLibrary(), listSends()]);
+  const tab = (active: boolean) =>
+    `inline-flex h-11 items-center gap-2 rounded-full px-5 font-semibold whitespace-nowrap transition-colors ${
+      active ? "bg-white text-pen-dark shadow-[0_1px_2px_rgb(19_28_51/0.06),0_10px_20px_-12px_rgb(19_28_51/0.35)]" : "text-ink-soft hover:bg-white/55 hover:text-ink"
+    }`;
+  const badge = "rounded-full bg-ink/8 px-2 py-0.5 text-[0.8rem] tabular-nums";
+  const [worksheets, students] = /^\d+x\d+$/.test(given ?? "") ? given!.split("x").map(Number) : [0, 0];
+
+  return (
+    <>
+      <nav aria-label="Assignment lists" className="glass mb-5 inline-flex max-w-full gap-1 overflow-x-auto rounded-full p-1.5">
+        <Link href="/tutor/assignments" aria-current={showingSent ? undefined : "page"} className={tab(!showingSent)}>
+          Library <span className={badge}>{items.length}</span>
+        </Link>
+        <Link href="/tutor/assignments?show=sent" aria-current={showingSent ? "page" : undefined} className={tab(showingSent)}>
+          Given to students <span className={badge}>{sends.length}</span>
+        </Link>
+      </nav>
+
+      {!showingSent ? (
+        <LibraryPanel items={items} folders={folders} />
+      ) : (
+        <>
+          {worksheets > 0 ? (
+            <p role="status" className="mb-4 rounded-(--radius-control) bg-pen-tint px-4 py-3 font-semibold text-pen-dark">
+              {worksheets} {worksheets === 1 ? "worksheet" : "worksheets"} given to {students} {students === 1 ? "student" : "students"}. It is on their home screens now.
+            </p>
+          ) : null}
+          {sends.length === 0 ? (
+            <EmptyState icon={FileText} title="Nothing given out yet" preview={<AssignmentsPreview />}>
+              <p>Tick worksheets in the library and press &ldquo;Give to students&rdquo;. You will see here exactly who received each one and who has opened it.</p>
+            </EmptyState>
+          ) : (
+            <ul className="grid gap-3">
+              {sends.map((send) => (
+                <SendCard key={send.batchId} send={send} />
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+const list = (names: string[], max: number) => (names.length <= max ? names.join(", ") : `${names.slice(0, max).join(", ")} and ${names.length - max} more`);
+
+function SendCard({ send }: { send: Send }) {
+  const total = send.rows.length;
+  const all = send.opened === total;
+  return (
+    <li className="glass rounded-(--radius-panel)">
+      <details className="group">
+        <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-6 gap-y-3 rounded-(--radius-panel) p-5 [&::-webkit-details-marker]:hidden">
+          <div className="min-w-0 flex-1 basis-72">
+            <p className="text-[0.86rem] font-semibold text-ink-soft">
+              {stampUK(send.assignedAt)}
+              {send.dueOn ? ` · to finish by ${longDayName(send.dueOn)}` : ""}
+            </p>
+            <h2 className="mt-0.5 text-[1.15rem] break-words">{list(send.itemTitles, 3)}</h2>
+            <p className="mt-0.5 text-ink-soft">To {list(send.studentNames, 4)}</p>
+          </div>
+          <div className="w-full shrink-0 sm:w-52">
+            <div aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-ink/10">
+              <div className="h-full rounded-full bg-pen" style={{ width: `${total ? (send.opened / total) * 100 : 0}%` }} />
+            </div>
+            <p className={`mt-1.5 text-[0.88rem] ${all ? "font-semibold text-pen-dark" : "text-ink-soft"}`}>{all ? "All opened" : `${send.opened} of ${total} opened`}</p>
+            <p className="mt-0.5 text-[0.85rem] font-semibold text-pen-dark group-open:hidden">Show who has opened it</p>
+            <p className="mt-0.5 hidden text-[0.85rem] font-semibold text-pen-dark group-open:block">Hide the detail</p>
+          </div>
+        </summary>
+        <div className="px-3 pb-3">
+          {send.note ? <p className="mx-2 mb-3 rounded-[12px] bg-white/70 px-3.5 py-2.5 whitespace-pre-line">Your note: {send.note}</p> : null}
+          <ul className="grid gap-1.5">
+            {send.rows.map((row) => (
+              <li key={row.assignmentId} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-(--radius-card) bg-white/55 px-4 py-3">
+                <p className="min-w-0 basis-64">
+                  <Link href={`/tutor/students/${row.studentId}`} className="font-bold hover:text-pen-dark">
+                    {row.studentName}
+                  </Link>
+                  <span className="block text-[0.9rem] text-ink-soft">{row.itemTitle}</span>
+                </p>
+                {row.openedBy.length > 0 ? (
+                  <p className="flex flex-1 items-center gap-2 text-[0.9rem] font-semibold text-pen-dark">
+                    <CheckCheck aria-hidden="true" className="size-4.5 shrink-0" />
+                    Opened by {row.openedBy.map((reader) => `${reader.name}, ${stampUK(reader.at)}`).join("; ")}
+                  </p>
+                ) : (
+                  <p className="flex flex-1 items-center gap-2 text-[0.9rem] text-ink-soft">
+                    <Clock aria-hidden="true" className="size-4 shrink-0" />
+                    Not opened yet
+                  </p>
+                )}
+                <form action={takeBack}>
+                  <input type="hidden" name="assignmentId" value={row.assignmentId} />
+                  <button type="submit" className="inline-flex h-9 items-center rounded-full px-3 text-[0.86rem] font-semibold text-ink-soft hover:text-alert" aria-label={`Take ${row.itemTitle} back from ${row.studentName}`}>
+                    Take back
+                  </button>
+                </form>
+              </li>
+            ))}
+          </ul>
+          <form action={takeBack} className="mt-3 px-1">
+            <input type="hidden" name="batchId" value={send.batchId} />
+            <ConfirmButton label="Take all of this back" question="Remove it from these students' screens?" confirmLabel="Yes, take it back" tone="danger" />
+          </form>
+        </div>
+      </details>
+    </li>
   );
 }

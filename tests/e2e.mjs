@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { createClient } from "@supabase/supabase-js";
 import ExcelJS from "exceljs";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { loadEnv } from "./env.mjs";
 
 const env = loadEnv();
@@ -142,6 +142,20 @@ async function run(label, size) {
     await noOverflow(page, "lesson notices");
     if (label === "desktop") await messagesWalkthrough(browser, page, shot);
 
+    // The library and giving worksheets to students.
+    await page.goto(`${BASE}/tutor/assignments`);
+    await page.getByRole("heading", { name: "In the library" }).waitFor();
+    await page.getByText("Fractions practice").first().waitFor();
+    await noOverflow(page, "library");
+    if (label === "desktop") await libraryWalkthrough(browser, page, shot);
+    else {
+      await page.goto(`${BASE}/tutor/assignments?show=sent`);
+      await page.getByText("Show who has opened it").first().click();
+      await page.getByText(/Opened by Hazel Oakley, /).waitFor();
+      await shot(page, "tutor-assignments-sent");
+      await noOverflow(page, "given to students");
+    }
+
     // Ex-students live in their own list.
     await page.goto(`${BASE}/tutor/students`);
     await page.getByRole("link", { name: /Ex-students/ }).click();
@@ -235,6 +249,175 @@ const asTutor = async () => {
   await supabase.auth.signInWithPassword({ email: "tutor@sample.example", password: env.DEMO_PASSWORD });
   return supabase;
 };
+
+/**
+ * The library as the tutor would use it: add a file, find it, edit it, give two worksheets to
+ * one student, check that family (and only that family) can open the file, see it recorded
+ * as opened, take it back, remove the file.
+ */
+async function libraryWalkthrough(browser, page, shot) {
+  const supabase = await asTutor();
+  const tidy = async () => {
+    const { data: mine } = await supabase.from("library_items").select("id, file_path").like("file_name", "e2e-%");
+    await supabase.from("assignments").delete().eq("note", "Please try these two before Friday.");
+    if (mine?.length) {
+      await supabase.from("library_items").delete().in("id", mine.map((item) => item.id));
+      await supabase.storage.from("library").remove(mine.map((item) => item.file_path));
+    }
+    await supabase.from("library_folders").delete().eq("name", "Spelling");
+  };
+  await tidy();
+  const hazelCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-GB" });
+  try {
+    await page.goto(`${BASE}/tutor/assignments`);
+    await page.waitForLoadState("networkidle");
+
+    // Finding things: search, then a folder.
+    await page.getByLabel("Search the library").fill("fractions year 5");
+    await page.getByText("1 of 6").waitFor();
+    await page.getByLabel("Search the library").fill("");
+    await page.getByRole("button", { name: /^Maths/ }).click();
+    await page.getByText("2 of 6").waitFor();
+    await page.getByRole("button", { name: /^All/ }).click();
+
+    // Adding: a worksheet, and a file of a kind the library does not take.
+    const pdf = readFileSync("supabase/sample-files/odd-one-out.pdf");
+    await page.getByLabel("Choose files to add").setInputFiles([
+      { name: "e2e-spelling_list-week-1.pdf", mimeType: "application/pdf", buffer: pdf },
+      { name: "e2e-program.exe", mimeType: "application/octet-stream", buffer: Buffer.from("x") },
+    ]);
+    await page.getByText(/This kind of file cannot be added/).waitFor();
+    assert.equal(await page.getByLabel("Title for e2e-spelling_list-week-1.pdf").inputValue(), "E2e spelling list week 1");
+    await page.getByLabel("Title for e2e-spelling_list-week-1.pdf").fill("Spelling list, week 1");
+    await page.getByLabel("Folder", { exact: true }).fill("Spelling");
+    await page.getByLabel("Topic (optional)").fill("Spelling");
+    await page.getByLabel("Year group (optional)").selectOption("Year 5");
+    await shot(page, "tutor-library-adding");
+    await page.getByRole("button", { name: "Add 1 file to the library" }).click();
+    await page.getByText("1 file added to the library.").waitFor();
+    await page.getByText("Spelling list, week 1").waitFor();
+    await page.getByRole("button", { name: /^Spelling/ }).waitFor();
+    const { data: stored } = await supabase.from("library_items").select("id, file_path, size_bytes, mime_type").eq("title", "Spelling list, week 1").single();
+    assert.equal(stored.size_bytes, pdf.length, "the stored size is read back from storage");
+    assert.equal(stored.mime_type, "application/pdf");
+
+    // Editing the details does not touch the file.
+    await page.getByRole("button", { name: "Edit Spelling list, week 1" }).click();
+    await page.getByLabel("Title", { exact: true }).fill("Spelling list, week one");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.getByText("Spelling list, week one").waitFor();
+
+    // The tutor can open any file in the library.
+    const own = await page.request.get(`${BASE}/files/${stored.id}?from=library`);
+    assert.equal(own.status(), 200);
+    assert.ok((await own.body()).subarray(0, 4).toString() === "%PDF");
+
+    // Tick two worksheets and give them to one student.
+    await page.getByLabel("Choose Spelling list, week one").check();
+    await page.getByLabel("Choose Sequences").check();
+    await page.getByText("2 worksheets chosen").waitFor();
+    await shot(page, "tutor-library");
+    await page.getByRole("region", { name: "Chosen worksheets" }).getByRole("link", { name: "Give to students" }).click();
+    await page.getByRole("heading", { name: "Give to students", level: 1 }).waitFor();
+    await page.waitForLoadState("networkidle");
+    await page.getByLabel("Note for the family (optional)").fill("Please try these two before Friday.");
+    await page.getByLabel("To finish by (optional)").fill("2026-12-11");
+    await page.getByRole("button", { name: "Give to students" }).click();
+    await page.locator("form [role=alert]").waitFor();
+    assert.match(await page.locator("form [role=alert]").innerText(), /at least one student/);
+    assert.equal(await page.getByLabel("Note for the family (optional)").inputValue(), "Please try these two before Friday.");
+    await page.getByLabel(/Rowan Oakley/).check();
+    await page.waitForTimeout(300);
+    await shot(page, "tutor-assign");
+    await page.getByRole("button", { name: "Give to 1 student" }).click();
+    await page.getByText("2 worksheets given to 1 student. It is on their home screens now.").waitFor();
+
+    // Rowan's parent sees both, marked New, and can open the file. It is recorded.
+    const hazel = await hazelCtx.newPage();
+    await signIn(hazel, "hazel.oakley@sample.example");
+    await hazel.waitForURL(`${BASE}/home`);
+    await hazel.getByRole("heading", { name: "Rowan's worksheets" }).waitFor();
+    await hazel.getByText("Please try these two before Friday.").first().waitFor();
+    await hazel.getByText("To finish by Friday 11 December").first().waitFor();
+    assert.equal(await hazel.getByText("New", { exact: true }).count(), 2);
+    const over = await hazel.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert.ok(over <= 0, `worksheets must fit a phone screen (overflow ${over}px)`);
+    {
+      const before = hazel.viewportSize();
+      const height = await hazel.evaluate(() => document.documentElement.scrollHeight);
+      await hazel.setViewportSize({ width: before.width, height });
+      await hazel.screenshot({ path: "tests/screens/phone-parent-home-worksheets.png" });
+      await hazel.setViewportSize(before);
+    }
+    const href = await hazel.getByRole("link", { name: "Open Spelling list, week one to read or print" }).getAttribute("href");
+    const opened = await hazelCtx.request.get(`${BASE}${href}`);
+    assert.equal(opened.status(), 200);
+    assert.equal(opened.headers()["content-type"], "application/pdf");
+    assert.ok((await opened.body()).subarray(0, 4).toString() === "%PDF", "the family receives the real file");
+    const saved = await hazelCtx.request.get(`${BASE}${href}?download=1`);
+    assert.match(saved.headers()["content-disposition"] ?? "", /attachment/);
+    // The library itself stays closed to her, even with the right address.
+    assert.equal((await hazelCtx.request.get(`${BASE}/files/${stored.id}?from=library`)).status(), 404);
+
+    // Another family cannot open it, even with the exact address.
+    {
+      const ctx = await browser.newContext();
+      const other = await ctx.newPage();
+      await signIn(other, "jasper.birch@sample.example");
+      await other.waitForURL(`${BASE}/home`);
+      assert.equal((await ctx.request.get(`${BASE}${href}`)).status(), 404, "another family must not open it");
+      assert.ok(!(await other.locator("body").innerText()).includes("Spelling list"), "another family must not see it");
+      await ctx.close();
+    }
+    // Nor can someone who is not signed in.
+    {
+      const ctx = await browser.newContext();
+      const anon = await ctx.request.get(`${BASE}${href}`, { maxRedirects: 0 });
+      assert.equal(anon.status(), 307);
+      assert.match(anon.headers().location, /\/login$/);
+      await ctx.close();
+    }
+
+    // The tutor sees who opened what, here and on the student's page.
+    await page.goto(`${BASE}/tutor/assignments?show=sent`);
+    await page.getByText("1 of 2 opened").waitFor();
+    await page.getByText("Show who has opened it").first().click();
+    await page.getByText(/Opened by Hazel Oakley, /).first().waitFor();
+    await page.getByText("Your note: Please try these two before Friday.").waitFor();
+    await shot(page, "tutor-assignments-sent");
+    const { data: rowan } = await supabase.from("students").select("id").eq("full_name", "Rowan Oakley").single();
+    await page.goto(`${BASE}/tutor/students/${rowan.id}`);
+    await page.getByRole("heading", { name: "Worksheets given to Rowan" }).waitFor();
+    await page.getByText("3 given, 2 opened").waitFor();
+    await shot(page, "tutor-student-work");
+
+    // Taking one back, then the rest. The family loses the file at once; the library keeps it.
+    await page.goto(`${BASE}/tutor/assignments?show=sent`);
+    await page.getByText("Show who has opened it").first().click();
+    await page.getByRole("button", { name: "Take Spelling list, week one back from Rowan Oakley" }).click();
+    await page.getByRole("button", { name: "Take Spelling list, week one back from Rowan Oakley" }).waitFor({ state: "detached" });
+    assert.equal((await hazelCtx.request.get(`${BASE}${href}`)).status(), 404, "taken back means no access");
+    const { data: kept } = await supabase.from("library_items").select("id").eq("id", stored.id);
+    assert.equal(kept.length, 1, "the library still has the file");
+    await page.getByRole("button", { name: "Take all of this back" }).first().click();
+    await page.getByRole("button", { name: "Yes, take it back" }).click();
+    await page.getByText("Your note: Please try these two before Friday.").waitFor({ state: "detached" });
+
+    // Removing a file from the library removes it from storage too.
+    await page.goto(`${BASE}/tutor/assignments`);
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Edit Spelling list, week one" }).click();
+    await page.getByRole("button", { name: "Remove from the library" }).click();
+    await page.getByRole("button", { name: "Yes, remove it" }).click();
+    await page.getByText("Spelling list, week one").waitFor({ state: "detached" });
+    await page.getByRole("button", { name: /^Spelling/ }).waitFor({ state: "detached" });
+    const { data: left } = await supabase.storage.from("library").list(stored.file_path.split("/").slice(0, 2).join("/"));
+    assert.deepEqual(left, [], "the stored file is gone");
+  } finally {
+    await hazelCtx.close();
+    await tidy();
+  }
+}
 
 /**
  * Messages as the tutor would use them: write one, choose who gets it, check the right family

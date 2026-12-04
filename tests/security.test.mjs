@@ -264,3 +264,86 @@ test("lesson notices and their switches are for the tutor only, and the tutor ca
   assert.equal(channels.length, 3);
   assert.ok(channels.every((c) => c.enabled === false), "all stay off");
 });
+
+// ---- Day 5: the library and work given to students ----
+
+test("a family sees only work given to its own child, and nothing else in the library", async () => {
+  const tutor = await signedIn("tutor@sample.example");
+  const { data: all } = await tutor.from("library_items").select("id, title, file_path");
+  assert.ok(all.length >= 6, "the sample library is there (run node tests/seed-library.mjs)");
+
+  const hazel = await signedIn("hazel.oakley@sample.example");
+  const { data: hers } = await hazel.from("library_items").select("title");
+  assert.deepEqual(hers.map((i) => i.title), ["Synonyms, set 1"]);
+  const { data: work } = await hazel.from("assignments").select("students(full_name)");
+  assert.ok(work.length >= 1 && work.every((a) => a.students.full_name === "Rowan Oakley"));
+  assert.deepEqual((await hazel.from("library_folders").select("id")).data, [], "folders are not visible to families");
+
+  const jasper = await signedIn("jasper.birch@sample.example");
+  const { data: his } = await jasper.from("library_items").select("title");
+  assert.deepEqual(his.map((i) => i.title).sort(), ["Fractions practice", "Times tables sheet"]);
+  const { data: opens } = await jasper.from("assignment_opens").select("user_id");
+  const { data: me } = await jasper.auth.getUser();
+  assert.ok(opens.every((o) => o.user_id === me.user.id), "nobody sees when another family opened something");
+
+  const leaver = await signedIn("clementine.maple@sample.example");
+  assert.deepEqual((await leaver.from("library_items").select("id")).data, []);
+  assert.deepEqual((await leaver.from("assignments").select("id")).data, []);
+});
+
+test("stored files open only for the family they were given to, and only while they are given", async () => {
+  const tutor = await signedIn("tutor@sample.example");
+  const { data: items } = await tutor.from("library_items").select("id, title, file_path");
+  const path = (title) => items.find((i) => i.title === title).file_path;
+  const hazel = await signedIn("hazel.oakley@sample.example");
+  const files = hazel.storage.from("library");
+
+  assert.ok((await files.createSignedUrl(path("Synonyms, set 1"), 30)).data?.signedUrl, "her child's worksheet opens");
+  assert.ok((await files.createSignedUrl(path("Times tables sheet"), 30)).error, "another family's worksheet does not");
+  assert.ok((await files.download(path("Sequences"))).error, "something never given out does not");
+  const seen = (await files.list("documents")).data ?? [];
+  assert.deepEqual(seen.map((entry) => entry.name), [path("Synonyms, set 1").split("/")[1]], "browsing shows her child's file and nothing else in the library");
+
+  // Give it, and it opens. Take it back, and it stops.
+  const { data: rowan } = await tutor.from("students").select("id").eq("full_name", "Rowan Oakley").single();
+  const sequences = items.find((i) => i.title === "Sequences");
+  const { data: given, error } = await tutor.from("assignments").insert({ batch_id: crypto.randomUUID(), item_id: sequences.id, student_id: rowan.id, note: "security test" }).select("id").single();
+  assert.equal(error, null);
+  try {
+    assert.ok((await files.createSignedUrl(sequences.file_path, 30)).data?.signedUrl, "opens once given");
+  } finally {
+    await tutor.from("assignments").delete().eq("id", given.id);
+  }
+  assert.ok((await files.createSignedUrl(sequences.file_path, 30)).error, "stops once taken back");
+
+  // A family cannot add, replace or delete files.
+  assert.ok((await files.upload("documents/intruder/evil.txt", "x", { contentType: "text/plain" })).error);
+  assert.ok((await files.createSignedUploadUrl("documents/intruder/evil.txt")).error);
+  await files.remove([path("Synonyms, set 1")]);
+  assert.ok((await tutor.storage.from("library").createSignedUrl(path("Synonyms, set 1"), 30)).data?.signedUrl, "the file is still there");
+
+  // Someone who is not signed in gets nothing.
+  const anon = client();
+  assert.ok((await anon.storage.from("library").createSignedUrl(path("Synonyms, set 1"), 30)).error);
+  assert.deepEqual((await anon.from("library_items").select("id")).data ?? [], []);
+});
+
+test("a family cannot give out work, change the library, or mark work that is not theirs", async () => {
+  const tutor = await signedIn("tutor@sample.example");
+  const { data: items } = await tutor.from("library_items").select("id, title");
+  const sequences = items.find((i) => i.title === "Sequences");
+  const { data: birch } = await tutor.from("assignments").select("id, students!inner(full_name)").eq("students.full_name", "Willow Birch").limit(1).single();
+
+  const hazel = await signedIn("hazel.oakley@sample.example");
+  const { data: rowan } = await hazel.from("students").select("id").single();
+  assert.ok((await hazel.from("assignments").insert({ batch_id: crypto.randomUUID(), item_id: sequences.id, student_id: rowan.id })).error, "cannot give herself a worksheet");
+  assert.ok((await hazel.from("library_items").insert({ title: "x", file_path: "documents/x/x.pdf", file_name: "x.pdf", mime_type: "application/pdf", size_bytes: 1 })).error);
+  assert.ok((await hazel.from("library_folders").insert({ name: "Intruder" })).error);
+  await hazel.from("library_items").update({ title: "Changed" }).neq("title", "");
+  await hazel.from("library_items").delete().neq("title", "");
+  await hazel.from("assignments").delete().neq("note", "never");
+  const { data: after } = await tutor.from("library_items").select("title");
+  assert.equal(after.length, items.length);
+  assert.ok(!after.some((i) => i.title === "Changed"));
+  assert.ok((await hazel.from("assignment_opens").insert({ assignment_id: birch.id })).error, "cannot mark another family's work as opened");
+});
