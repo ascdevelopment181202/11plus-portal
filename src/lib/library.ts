@@ -1,4 +1,5 @@
 import "server-only";
+import { todayInUK } from "@/lib/dates";
 import { createClient } from "@/lib/supabase/server";
 
 type One<T> = T | T[] | null;
@@ -69,7 +70,19 @@ export async function getItems(ids: string[]): Promise<LibraryItem[]> {
 
 export type Opened = { name: string; at: string };
 
-export type SendRow = { assignmentId: string; itemId: string; itemTitle: string; studentId: string; studentName: string; openedBy: Opened[] };
+export type SendRow = {
+  assignmentId: string;
+  itemId: string;
+  itemTitle: string;
+  studentId: string;
+  studentName: string;
+  /** The date the family can see it from. */
+  availableOn: string;
+  occurrence: number;
+  /** True while the date has not arrived yet, so the family cannot see it. */
+  upcoming: boolean;
+  openedBy: Opened[];
+};
 
 /** One "send": the worksheets given together, in one go, to one or more students. */
 export type Send = {
@@ -80,7 +93,14 @@ export type Send = {
   itemTitles: string[];
   studentNames: string[];
   rows: SendRow[];
+  /** Rows the families can already see, and how many of those have been opened. */
+  released: number;
   opened: number;
+  /** For a repeat: how many times in all, and the gap in days. 1 and null for a single send. */
+  occurrences: number;
+  repeatDays: number | null;
+  firstOn: string;
+  lastOn: string;
 };
 
 type AssignmentRow = {
@@ -91,12 +111,16 @@ type AssignmentRow = {
   note: string | null;
   due_on: string | null;
   assigned_at: string;
+  available_on: string;
+  occurrence: number;
+  occurrences: number;
+  repeat_days: number | null;
   library_items: One<{ title: string; file_name: string; size_bytes: number }>;
   students: One<{ full_name: string }>;
   assignment_opens: { user_id: string; opened_at: string }[];
 };
 const ASSIGNMENT_COLUMNS =
-  "id, batch_id, item_id, student_id, note, due_on, assigned_at, library_items(title, file_name, size_bytes), students(full_name), assignment_opens(user_id, opened_at)";
+  "id, batch_id, item_id, student_id, note, due_on, assigned_at, available_on, occurrence, occurrences, repeat_days, library_items(title, file_name, size_bytes), students(full_name), assignment_opens(user_id, opened_at)";
 
 async function namesOf(supabase: Awaited<ReturnType<typeof createClient>>, rows: AssignmentRow[]): Promise<Map<string, string>> {
   const ids = [...new Set(rows.flatMap((row) => row.assignment_opens.map((open) => open.user_id)))];
@@ -108,7 +132,10 @@ async function namesOf(supabase: Awaited<ReturnType<typeof createClient>>, rows:
   return names;
 }
 
-const toSendRow = (row: AssignmentRow, names: Map<string, string>): SendRow => ({
+const toSendRow = (row: AssignmentRow, names: Map<string, string>, today = todayInUK()): SendRow => ({
+  availableOn: row.available_on,
+  occurrence: row.occurrence,
+  upcoming: row.available_on > today,
   assignmentId: row.id,
   itemId: row.item_id,
   itemTitle: one(row.library_items)?.title ?? "Removed worksheet",
@@ -122,7 +149,7 @@ const toSendRow = (row: AssignmentRow, names: Map<string, string>): SendRow => (
 /** Everything the tutor has given out, newest send first. */
 export async function listSends(): Promise<Send[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase.from("assignments").select(ASSIGNMENT_COLUMNS).order("assigned_at", { ascending: false }).limit(1000);
+  const { data, error } = await supabase.from("assignments").select(ASSIGNMENT_COLUMNS).order("assigned_at", { ascending: false }).limit(3000);
   if (error) throw new Error(`Could not load what has been sent: ${error.message}`);
   const rows = data as unknown as AssignmentRow[];
   const names = await namesOf(supabase, rows);
@@ -131,36 +158,57 @@ export async function listSends(): Promise<Send[]> {
   for (const row of rows) {
     let send = sends.get(row.batch_id);
     if (!send) {
-      send = { batchId: row.batch_id, assignedAt: row.assigned_at, note: row.note, dueOn: row.due_on, itemTitles: [], studentNames: [], rows: [], opened: 0 };
+      send = {
+        batchId: row.batch_id,
+        assignedAt: row.assigned_at,
+        note: row.note,
+        dueOn: null,
+        itemTitles: [],
+        studentNames: [],
+        rows: [],
+        released: 0,
+        opened: 0,
+        occurrences: row.occurrences,
+        repeatDays: row.repeat_days,
+        firstOn: row.available_on,
+        lastOn: row.available_on,
+      };
       sends.set(row.batch_id, send);
     }
     const sendRow = toSendRow(row, names);
     send.rows.push(sendRow);
+    if (!sendRow.upcoming) send.released += 1;
     if (sendRow.openedBy.length > 0) send.opened += 1;
+    if (row.available_on < send.firstOn) send.firstOn = row.available_on;
+    if (row.available_on > send.lastOn) send.lastOn = row.available_on;
+    if (row.occurrence === 1) send.dueOn = row.due_on;
     if (!send.itemTitles.includes(sendRow.itemTitle)) send.itemTitles.push(sendRow.itemTitle);
     if (!send.studentNames.includes(sendRow.studentName)) send.studentNames.push(sendRow.studentName);
   }
   for (const send of sends.values()) {
     send.itemTitles.sort();
     send.studentNames.sort();
-    send.rows.sort((a, b) => a.studentName.localeCompare(b.studentName) || a.itemTitle.localeCompare(b.itemTitle));
+    send.rows.sort((a, b) => a.occurrence - b.occurrence || a.studentName.localeCompare(b.studentName) || a.itemTitle.localeCompare(b.itemTitle));
   }
   return [...sends.values()];
 }
 
-export type StudentWork = { assignmentId: string; title: string; assignedAt: string; dueOn: string | null; openedBy: Opened[] };
+export type StudentWork = { assignmentId: string; title: string; availableOn: string; upcoming: boolean; occurrence: number; occurrences: number; dueOn: string | null; openedBy: Opened[] };
 
 /** For a student's page: every worksheet this student has been given, newest first. */
 export async function listWorkForStudent(studentId: string): Promise<StudentWork[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase.from("assignments").select(ASSIGNMENT_COLUMNS).eq("student_id", studentId).order("assigned_at", { ascending: false });
+  const { data, error } = await supabase.from("assignments").select(ASSIGNMENT_COLUMNS).eq("student_id", studentId).order("available_on", { ascending: false }).order("assigned_at", { ascending: false });
   if (error) throw new Error(`Could not load the student's work: ${error.message}`);
   const rows = data as unknown as AssignmentRow[];
   const names = await namesOf(supabase, rows);
   return rows.map((row) => ({
     assignmentId: row.id,
     title: one(row.library_items)?.title ?? "Removed worksheet",
-    assignedAt: row.assigned_at,
+    availableOn: row.available_on,
+    upcoming: row.available_on > todayInUK(),
+    occurrence: row.occurrence,
+    occurrences: row.occurrences,
     dueOn: row.due_on,
     openedBy: toSendRow(row, names).openedBy,
   }));
@@ -174,7 +222,10 @@ export type FamilyWork = {
   sizeBytes: number;
   note: string | null;
   dueOn: string | null;
-  assignedAt: string;
+  /** The date it was given (for a repeat, the date this one arrived). */
+  availableOn: string;
+  occurrence: number;
+  occurrences: number;
   unopened: boolean;
 };
 
@@ -184,7 +235,12 @@ export type FamilyWork = {
  */
 export async function listWorkForFamily(userId: string): Promise<FamilyWork[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase.from("assignments").select(ASSIGNMENT_COLUMNS).order("assigned_at", { ascending: false }).limit(200);
+  const { data, error } = await supabase
+    .from("assignments")
+    .select(ASSIGNMENT_COLUMNS)
+    .order("available_on", { ascending: false })
+    .order("assigned_at", { ascending: false })
+    .limit(200);
   if (error) throw new Error(`Could not load worksheets: ${error.message}`);
   return (data as unknown as AssignmentRow[])
     .filter((row) => one(row.library_items))
@@ -198,8 +254,72 @@ export async function listWorkForFamily(userId: string): Promise<FamilyWork[]> {
         sizeBytes: item.size_bytes,
         note: row.note,
         dueOn: row.due_on,
-        assignedAt: row.assigned_at,
+        availableOn: row.available_on,
+        occurrence: row.occurrence,
+        occurrences: row.occurrences,
         unopened: !row.assignment_opens.some((open) => open.user_id === userId),
       };
     });
+}
+
+export type Holding = { studentId: string; itemId: string; itemTitle: string; lastOn: string; times: number };
+
+/** Which students already have (or are due to get) any of these worksheets. Used to warn before giving one twice. */
+export async function listHoldings(itemIds: string[]): Promise<Holding[]> {
+  const wanted = itemIds.filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+  if (wanted.length === 0) return [];
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("assignments").select("student_id, item_id, available_on, library_items(title)").in("item_id", wanted);
+  if (error) throw new Error(`Could not check what students already have: ${error.message}`);
+  const holdings = new Map<string, Holding>();
+  for (const row of data as unknown as { student_id: string; item_id: string; available_on: string; library_items: One<{ title: string }> }[]) {
+    const key = `${row.student_id}|${row.item_id}`;
+    const existing = holdings.get(key);
+    if (existing) {
+      existing.times += 1;
+      if (row.available_on > existing.lastOn) existing.lastOn = row.available_on;
+    } else holdings.set(key, { studentId: row.student_id, itemId: row.item_id, itemTitle: one(row.library_items)?.title ?? "", lastOn: row.available_on, times: 1 });
+  }
+  return [...holdings.values()];
+}
+
+export type ItemRecordRow = { studentId: string; studentName: string; left: boolean; times: number; firstOn: string; lastOn: string; upcoming: number; opened: number; lastOpened: Opened | null };
+
+/** The full record for one worksheet: every student who has had it, how often, and whether it was opened. */
+export async function getItemRecord(id: string): Promise<{ item: LibraryItem; rows: ItemRecordRow[] } | null> {
+  const [item] = await getItems([id]);
+  if (!item) return null;
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("assignments")
+    .select("student_id, available_on, students(full_name, status), assignment_opens(user_id, opened_at)")
+    .eq("item_id", id);
+  if (error) throw new Error(`Could not load the record: ${error.message}`);
+  type Row = { student_id: string; available_on: string; students: One<{ full_name: string; status: string }>; assignment_opens: { user_id: string; opened_at: string }[] };
+  const raw = data as unknown as Row[];
+  const ids = [...new Set(raw.flatMap((row) => row.assignment_opens.map((open) => open.user_id)))];
+  const names = new Map<string, string>();
+  if (ids.length > 0) {
+    const { data: people } = await supabase.from("profiles").select("id, full_name").in("id", ids);
+    for (const person of people ?? []) names.set(person.id, person.full_name);
+  }
+  const today = todayInUK();
+  const rows = new Map<string, ItemRecordRow>();
+  for (const row of raw) {
+    let entry = rows.get(row.student_id);
+    if (!entry) {
+      const student = one(row.students);
+      entry = { studentId: row.student_id, studentName: student?.full_name ?? "Unknown student", left: student?.status === "left", times: 0, firstOn: row.available_on, lastOn: row.available_on, upcoming: 0, opened: 0, lastOpened: null };
+      rows.set(row.student_id, entry);
+    }
+    entry.times += 1;
+    if (row.available_on > today) entry.upcoming += 1;
+    if (row.available_on < entry.firstOn) entry.firstOn = row.available_on;
+    if (row.available_on > entry.lastOn) entry.lastOn = row.available_on;
+    if (row.assignment_opens.length > 0) entry.opened += 1;
+    for (const open of row.assignment_opens) {
+      if (!entry.lastOpened || open.opened_at > entry.lastOpened.at) entry.lastOpened = { name: names.get(open.user_id) ?? "Someone in the family", at: open.opened_at };
+    }
+  }
+  return { item, rows: [...rows.values()].sort((a, b) => a.studentName.localeCompare(b.studentName)) };
 }

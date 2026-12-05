@@ -259,7 +259,7 @@ async function libraryWalkthrough(browser, page, shot) {
   const supabase = await asTutor();
   const tidy = async () => {
     const { data: mine } = await supabase.from("library_items").select("id, file_path").like("file_name", "e2e-%");
-    await supabase.from("assignments").delete().eq("note", "Please try these two before Friday.");
+    await supabase.from("assignments").delete().in("note", ["Please try these two before Friday.", "Ten minutes of practice each day."]);
     if (mine?.length) {
       await supabase.from("library_items").delete().in("id", mine.map((item) => item.id));
       await supabase.storage.from("library").remove(mine.map((item) => item.file_path));
@@ -332,7 +332,7 @@ async function libraryWalkthrough(browser, page, shot) {
     assert.equal(await page.getByLabel("Note for the family (optional)").inputValue(), "Please try these two before Friday.");
     await page.getByLabel(/Rowan Oakley/).check();
     await page.getByRole("button", { name: "Give to 1 student" }).click();
-    await page.getByText("2 worksheets given to 1 student. It is on their home screens now.").waitFor();
+    await page.getByText("2 worksheets given to 1 student.").waitFor();
 
     // Rowan's parent sees both, marked New, and can open the file. It is recorded.
     const hazel = await hazelCtx.newPage();
@@ -404,6 +404,74 @@ async function libraryWalkthrough(browser, page, shot) {
     await page.getByRole("button", { name: "Take all of this back" }).first().click();
     await page.getByRole("button", { name: "Yes, take it back" }).click();
     await page.getByText("Your note: Please try these two before Friday.").waitFor({ state: "detached" });
+
+    // A repeat: the same worksheet again every day, three times, from the one stored file.
+    const { data: lib } = await supabase.from("library_items").select("id, title").in("title", ["Sequences", "Synonyms, set 1"]);
+    const sequences = lib.find((item) => item.title === "Sequences").id;
+    await page.goto(`${BASE}/tutor/assignments/assign?items=${sequences}`);
+    await page.waitForLoadState("networkidle");
+    await page.getByLabel(/Rowan Oakley/).check();
+    await page.getByLabel("Note for the family (optional)").fill("Ten minutes of practice each day.");
+    await page.getByLabel("Give it again").selectOption("Every day");
+    await page.getByLabel("How many times in all").fill("1");
+    await page.getByRole("button", { name: "Give to 1 student" }).click();
+    assert.equal(await page.getByLabel("How many times in all").evaluate((el) => el.validity.valid), false, "a repeat needs at least 2 times");
+    await page.getByLabel("How many times in all").fill("3");
+    await page.getByText("3 times:").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "tutor-assign-repeat");
+    await page.getByRole("button", { name: "Give to 1 student" }).click();
+    await page.getByText("1 worksheet given to 1 student, 3 times. Each one appears on its date.").waitFor();
+    const { data: made } = await supabase.from("assignments").select("available_on, occurrence, occurrences, repeat_days").eq("note", "Ten minutes of practice each day.").order("occurrence");
+    assert.equal(made.length, 3);
+    const dayMs = 86400000;
+    assert.deepEqual(made.map((row) => (Date.parse(row.available_on) - Date.parse(made[0].available_on)) / dayMs), [0, 1, 2]);
+    assert.ok(made.every((row) => row.occurrences === 3 && row.repeat_days === 1));
+
+    // The family sees today's one only. The others arrive on their dates.
+    await hazel.reload();
+    await hazel.getByText("Ten minutes of practice each day.").waitFor();
+    assert.equal(await hazel.getByText("Ten minutes of practice each day.").count(), 1, "only the one whose date has arrived");
+    await hazel.getByText(/1 of 3/).waitFor();
+    {
+      const before = hazel.viewportSize();
+      const height = await hazel.evaluate(() => document.documentElement.scrollHeight);
+      await hazel.setViewportSize({ width: before.width, height });
+      await hazel.screenshot({ path: "tests/screens/phone-parent-home-repeat.png" });
+      await hazel.setViewportSize(before);
+    }
+
+    // The tutor sees the repeat as one entry, with what is still to come, and can stop it.
+    await page.getByText("Repeats every day, 3 times").waitFor();
+    await page.getByText("0 of 1 opened, 2 still to come").waitFor();
+    await page.getByText("Show who has opened it").first().click();
+    await page.getByText("Still to come", { exact: true }).waitFor();
+    await shot(page, "tutor-assignments-repeat");
+    await page.getByRole("button", { name: "Stop the repeat" }).click();
+    await page.getByRole("button", { name: "Yes, stop it" }).click();
+    await page.getByText("Still to come", { exact: true }).waitFor({ state: "detached" });
+    const { data: remaining } = await supabase.from("assignments").select("occurrence").eq("note", "Ten minutes of practice each day.");
+    assert.deepEqual(remaining.map((row) => row.occurrence), [1], "what the family already has stays");
+
+    // The record for one worksheet: everyone who has had it.
+    await page.goto(`${BASE}/tutor/assignments/item/${sequences}`);
+    await page.getByRole("heading", { name: "Sequences", level: 1 }).waitFor();
+    await page.getByRole("link", { name: "Rowan Oakley" }).waitFor();
+    await page.getByText("Not opened yet").waitFor();
+    assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 0, "worksheet record fits the screen");
+    const timesTables = (await supabase.from("library_items").select("id").eq("title", "Times tables sheet").single()).data.id;
+    await page.goto(`${BASE}/tutor/assignments/item/${timesTables}`);
+    await page.getByRole("link", { name: "Ash Birch" }).waitFor();
+    await page.getByRole("link", { name: "Willow Birch" }).waitFor();
+    await shot(page, "tutor-worksheet-record");
+
+    // A reminder before giving a student something they already have. It does not block.
+    await page.goto(`${BASE}/tutor/assignments/assign?items=${lib.find((item) => item.title === "Synonyms, set 1").id}`);
+    await page.waitForLoadState("networkidle");
+    await page.getByLabel(/Rowan Oakley/).check();
+    await page.getByText(/Rowan Oakley has had Synonyms, set 1/).waitFor();
+    await page.getByLabel(/Ash Birch/).check();
+    assert.ok(!(await page.locator("body").innerText()).includes("Ash Birch has had"), "no reminder for a student who has not had it");
 
     // Removing a file from the library removes it from storage too.
     await page.goto(`${BASE}/tutor/assignments`);

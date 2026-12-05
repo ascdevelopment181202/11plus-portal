@@ -22,8 +22,10 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
   const student = await getStudentProfile(id);
   if (!student) notFound();
   const [upcoming, sent, work] = await Promise.all([listUpcomingLessons(todayInUK(), student.id), countMessagesForStudent(student.id), listWorkForStudent(student.id)]);
+  const workGiven = work.filter((entry) => !entry.upcoming).length;
   const workOpened = work.filter((entry) => entry.openedBy.length > 0).length;
-  const workText = work.length === 0 ? "Nothing given yet" : `${work.length} given, ${workOpened} opened`;
+  const workComing = work.length - workGiven;
+  const workText = work.length === 0 ? "Nothing given yet" : `${workGiven} given, ${workOpened} opened${workComing > 0 ? `, ${workComing} to come` : ""}`;
   const messagesText = sent.count === 0 ? "None sent yet" : `${sent.count} sent, latest ${stampUK(sent.latest!)}`;
   const next = upcoming[0];
   const lessonsText = next
@@ -107,12 +109,17 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
                       {entry.title}
                     </a>
                     <span className="block text-[0.88rem] text-ink-soft">
-                      Given {stampUK(entry.assignedAt)}
+                      {entry.upcoming ? "Arrives" : "Given"} {shortDay(entry.availableOn)}
+                      {entry.occurrences > 1 ? ` · ${entry.occurrence} of ${entry.occurrences}` : ""}
                       {entry.dueOn ? `, to finish by ${longDayName(entry.dueOn)}` : ""}
                     </span>
                   </p>
                   <p className={`text-[0.9rem] ${entry.openedBy.length > 0 ? "font-semibold text-pen-dark" : "text-ink-soft"}`}>
-                    {entry.openedBy.length > 0 ? `Opened by ${entry.openedBy.map((reader) => `${reader.name}, ${stampUK(reader.at)}`).join("; ")}` : "Not opened yet"}
+                    {entry.upcoming
+                      ? "Not visible to the family yet"
+                      : entry.openedBy.length > 0
+                        ? `Opened by ${entry.openedBy.map((reader) => `${reader.name}, ${stampUK(reader.at)}`).join("; ")}`
+                        : "Not opened yet"}
                   </p>
                 </li>
               ))}

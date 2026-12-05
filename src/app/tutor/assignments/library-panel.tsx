@@ -87,9 +87,13 @@ export function LibraryPanel({ items, folders }: { items: LibraryItem[]; folders
                       <span className="block text-[0.88rem] text-ink-soft">
                         {[item.folderName, item.topic, item.yearGroup, typeLabel(item.fileName), sizeLabel(item.sizeBytes)].filter(Boolean).join(" · ")}
                       </span>
-                      <span className={`block text-[0.85rem] ${item.givenTo > 0 ? "font-semibold text-pen-dark" : "text-ink-soft"}`}>
-                        {item.givenTo > 0 ? `Given to ${item.givenTo} ${item.givenTo === 1 ? "student" : "students"}` : "Not given out yet"}
-                      </span>
+                      {item.givenTo > 0 ? (
+                        <Link href={`/tutor/assignments/item/${item.id}`} className="block text-[0.85rem] font-semibold text-pen-dark underline decoration-pen/30 underline-offset-2 hover:decoration-pen">
+                          Given to {item.givenTo} {item.givenTo === 1 ? "student" : "students"}: see who
+                        </Link>
+                      ) : (
+                        <span className="block text-[0.85rem] text-ink-soft">Not given out yet</span>
+                      )}
                     </span>
                   </label>
                   <div className="flex flex-wrap items-center gap-2">

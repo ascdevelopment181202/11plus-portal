@@ -1,5 +1,52 @@
 # Progress log (newest first)
 
+## 5 Dec 2026: Day 6, repeated assignments and the delivery record. DONE
+
+Built
+- Give it again: when giving work, "Give it again" offers Just this once, Every day, Every 2 days,
+  Every week, Every 2 weeks, with how many times in all (2 to 30). The form shows the exact dates
+  before she presses the button. The file is still stored once.
+- Give it from: work can start today or on a later date. Families see it only from that date.
+- How it works: every repeat is written straight away as its own entry with the date it appears, and
+  the database rule hides an entry from the family until that date. Nothing runs on a timer, so
+  nothing can fail to fire. Each repeat gets the same number of days to finish as the first.
+- "Given to students": a repeat is one entry, labelled for example "Repeats every day, 3 times, 5 Dec
+  to 7 Dec", showing what has arrived, who opened each one, and what is still to come. "Stop the
+  repeat" cancels the ones still to come and leaves what families already have.
+- Families see each one arrive on its date, labelled "2 of 7" and so on.
+- Delivery record per worksheet: from the library, "Given to N students: see who" opens a page listing
+  every student who has had that worksheet, how many times, the dates, and whether it was opened.
+- Reminder before giving something twice: on the give screen, ticking a student who already has one of
+  the chosen worksheets shows a note saying so, with the date. It is a reminder and does not block.
+- A student's page shows repeats still to come as "Arrives 6 Dec, not visible to the family yet".
+- Client request recorded (5 Dec): she must be able to add files and videos to the library at any
+  time. Already true for worksheets; carried into the day 7 video work. See PLAN.md.
+- Database: assignments gained available_on, occurrence, occurrences, repeat_days; the family rule now
+  also requires the date to have arrived (migration 20261205000001).
+
+Checks run
+- Type check, lint, production build: pass.
+- Security rules test: 20 of 20 pass. New: a repeat that has not arrived is invisible to the family
+  (the entry, the worksheet and the stored file); it appears once its date arrives; a family cannot
+  bring a date forward.
+- Browser walkthrough at 1440x900 and 390x844: pass, no console errors. New on desktop: a repeat needs
+  at least 2 times; give one worksheet every day 3 times (3 entries with the right dates); the parent
+  sees only today's, marked 1 of 3; the tutor sees the repeat with 2 still to come; stop the repeat
+  (only the first remains); the per-worksheet record lists the right students; the already-given
+  reminder appears for the right student only.
+- Supabase security advisor: not re-run today (no new tables or storage rules).
+- Screenshots reviewed.
+
+Notes for later days
+- The schedule's "tomorrow" lesson for Rowan from the walkthrough moves each day; ignore it.
+- Day 7 (videos): same library and assignments, kind = 'video'. Needs the hosting decision; until
+  then build against the portal's own storage with small sample clips behind a swappable interface.
+  Videos must also be addable at any time, many at once (client request 5 Dec).
+
+Needed from Ayush: video hosting decision (day 7 is tomorrow); sending service for email notices; repo
+to private; client access to the hosted link; leaked password protection setting.
+Needed from the client: how invoices should be numbered.
+
 ## 4 Dec 2026: Day 5, the worksheet library and giving work to students. DONE
 
 Built

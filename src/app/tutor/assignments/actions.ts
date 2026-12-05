@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireRole } from "@/lib/auth";
-import { isDay } from "@/lib/dates";
+import { addDays, daysBetween, isDay, todayInUK } from "@/lib/dates";
 import { MAX_FILE_BYTES, mimeFor, sizeLabel } from "@/lib/files";
 import { createClient } from "@/lib/supabase/server";
 
@@ -149,13 +149,55 @@ export async function assignItems(_previous: ActionResult, formData: FormData): 
   if (!students?.length) return { error: "Choose at least one current student to give this to." };
   if (!items?.length) return { error: "Those worksheets are no longer in the library." };
 
+  // When it starts, and whether it repeats. Every repeat is written now with the date it appears.
+  const today = todayInUK();
+  const start = String(formData.get("start") ?? "") || today;
+  if (!isDay(start)) return { error: "The date to give it from is not a valid date." };
+  if (start < today) return { error: "The date to give it from cannot be in the past." };
+  if (due && due < start) return { error: "The date to finish by is before the date it is given." };
+  const gap = Number(formData.get("repeat") ?? 0);
+  const repeating = [1, 2, 7, 14].includes(gap);
+  const times = repeating ? Number(formData.get("times") ?? 0) : 1;
+  if (repeating && (!Number.isInteger(times) || times < 2 || times > 30)) return { error: "Choose how many times to give it: between 2 and 30." };
+  if (items.length * students.length * times > 3000) return { error: "That is too much to give in one go. Choose fewer worksheets, students or repeats." };
+  // Each repeat gets the same number of days to finish as the first one.
+  const daysToFinish = due ? daysBetween(start, due).length - 1 : null;
+
   const batch = randomUUID();
-  const rows = items.flatMap((item) => students.map((student) => ({ batch_id: batch, item_id: item.id, student_id: student.id, note, due_on: due || null })));
+  const rows = [];
+  for (let n = 0; n < times; n += 1) {
+    const availableOn = addDays(start, n * (repeating ? gap : 0));
+    for (const item of items) {
+      for (const student of students) {
+        rows.push({
+          batch_id: batch,
+          item_id: item.id,
+          student_id: student.id,
+          note,
+          due_on: daysToFinish === null ? null : addDays(availableOn, daysToFinish),
+          available_on: availableOn,
+          occurrence: n + 1,
+          occurrences: times,
+          repeat_days: repeating ? gap : null,
+        });
+      }
+    }
+  }
   const { error } = await supabase.from("assignments").insert(rows);
   if (error) return { error: "The work could not be given out. Please try again." };
 
   revalidatePath("/tutor/assignments");
-  redirect(`/tutor/assignments?show=sent&given=${items.length}x${students.length}`);
+  redirect(`/tutor/assignments?show=sent&given=${items.length}x${students.length}${times > 1 ? `x${times}` : ""}`);
+}
+
+/** Stops a repeat: everything that has not arrived yet is removed. What families already have stays. */
+export async function stopRepeat(formData: FormData): Promise<void> {
+  await requireRole("tutor");
+  const batchId = String(formData.get("batchId") ?? "");
+  if (!isId(batchId)) return;
+  const supabase = await createClient();
+  await supabase.from("assignments").delete().eq("batch_id", batchId).gt("available_on", todayInUK());
+  revalidatePath("/tutor/assignments");
 }
 
 /** Takes work back: one worksheet from one student, or a whole send. The library file is untouched. */

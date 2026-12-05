@@ -347,3 +347,33 @@ test("a family cannot give out work, change the library, or mark work that is no
   assert.ok(!after.some((i) => i.title === "Changed"));
   assert.ok((await hazel.from("assignment_opens").insert({ assignment_id: birch.id })).error, "cannot mark another family's work as opened");
 });
+
+// ---- Day 6: repeated assignments ----
+
+test("a repeat that has not arrived yet is invisible to the family: the entry, the worksheet and the file", async () => {
+  const tutor = await signedIn("tutor@sample.example");
+  const { data: sequences } = await tutor.from("library_items").select("id, file_path").eq("title", "Sequences").single();
+  const { data: rowan } = await tutor.from("students").select("id").eq("full_name", "Rowan Oakley").single();
+  const batch = crypto.randomUUID();
+  const today = new Date().toISOString().slice(0, 10);
+  const { error } = await tutor.from("assignments").insert([
+    { batch_id: batch, item_id: sequences.id, student_id: rowan.id, note: "security repeat", available_on: "2099-01-01", occurrence: 2, occurrences: 2, repeat_days: 7 },
+  ]);
+  assert.equal(error, null);
+  const hazel = await signedIn("hazel.oakley@sample.example");
+  try {
+    assert.deepEqual((await hazel.from("assignments").select("id").eq("batch_id", batch)).data, [], "the future entry is hidden");
+    assert.deepEqual((await hazel.from("library_items").select("id").eq("id", sequences.id)).data, [], "so is the worksheet");
+    assert.ok((await hazel.storage.from("library").createSignedUrl(sequences.file_path, 30)).error, "and the file");
+    // Once its date arrives it appears, with nothing else needing to run.
+    await tutor.from("assignments").update({ available_on: today }).eq("batch_id", batch);
+    assert.equal((await hazel.from("assignments").select("id").eq("batch_id", batch)).data.length, 1);
+    assert.ok((await hazel.storage.from("library").createSignedUrl(sequences.file_path, 30)).data?.signedUrl);
+    // A family cannot bring a date forward.
+    await tutor.from("assignments").update({ available_on: "2099-01-01" }).eq("batch_id", batch);
+    await hazel.from("assignments").update({ available_on: today }).eq("batch_id", batch);
+    assert.deepEqual((await hazel.from("assignments").select("id").eq("batch_id", batch)).data, []);
+  } finally {
+    await tutor.from("assignments").delete().eq("batch_id", batch);
+  }
+});

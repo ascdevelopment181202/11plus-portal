@@ -2,17 +2,45 @@
 
 import Link from "next/link";
 import { startTransition, useActionState, useState, type FormEvent } from "react";
-import { FileText, Send, X } from "lucide-react";
+import { FileText, Info, Repeat, Send, X } from "lucide-react";
 import { StudentPicker, type PickerGroup, type PickerStudent } from "@/components/student-picker";
+import { addDays, shortDay, weekdayName } from "@/lib/dates";
 import { sizeLabel, typeLabel } from "@/lib/files";
+import type { Holding } from "@/lib/library";
 import { assignItems, type ActionResult } from "../actions";
 
 type Item = { id: string; title: string; fileName: string; sizeBytes: number };
 
 /** Give one or several worksheets to everyone, a group, or any mix of students. */
-export function AssignForm({ items: initial, students, groups }: { items: Item[]; students: PickerStudent[]; groups: PickerGroup[] }) {
+export function AssignForm({
+  items: initial,
+  students,
+  groups,
+  holdings,
+  today,
+}: {
+  items: Item[];
+  students: PickerStudent[];
+  groups: PickerGroup[];
+  holdings: Holding[];
+  today: string;
+}) {
   const [items, setItems] = useState(initial);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [start, setStart] = useState(today);
+  const [gap, setGap] = useState(0);
+  const [times, setTimes] = useState(4);
+
+  // The dates a repeat will arrive on, so she can see exactly what she is setting up.
+  const count = gap > 0 ? Math.min(Math.max(times || 0, 0), 30) : 1;
+  const dates = Array.from({ length: count }, (_, n) => addDays(start || today, n * gap));
+
+  // Ticked students who already have one of these worksheets. A reminder, not a block.
+  const already = holdings
+    .filter((holding) => chosen.has(holding.studentId) && items.some((item) => item.id === holding.itemId))
+    .map((holding) => ({ ...holding, name: students.find((student) => student.id === holding.studentId)?.fullName ?? "" }))
+    .filter((holding) => holding.name)
+    .sort((a, b) => a.name.localeCompare(b.name));
   const [state, action, pending] = useActionState<ActionResult, FormData>(assignItems, {});
 
   // Sent by hand so that a mistake (nobody ticked) leaves the note and date in place.
@@ -55,8 +83,69 @@ export function AssignForm({ items: initial, students, groups }: { items: Item[]
         <label htmlFor="note" className="mt-5 mb-1.5 block font-semibold">Note for the family (optional)</label>
         <textarea id="note" name="note" rows={3} maxLength={500} placeholder="For example: Please finish both before Saturday." className="field h-auto! w-full py-3! leading-relaxed" />
 
-        <label htmlFor="due" className="mt-4 mb-1.5 block font-semibold">To finish by (optional)</label>
-        <input id="due" name="due" type="date" className="field w-52" />
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="start" className="mb-1.5 block font-semibold">Give it from</label>
+            <input id="start" name="start" type="date" required min={today} value={start} onChange={(e) => setStart(e.target.value)} className="field w-full" />
+            <p className="mt-1 text-[0.86rem] text-ink-soft">{start === today ? "Today: families see it straight away." : "Families see it from this date."}</p>
+          </div>
+          <div>
+            <label htmlFor="due" className="mb-1.5 block font-semibold">To finish by (optional)</label>
+            <input id="due" name="due" type="date" min={start || today} className="field w-full" />
+          </div>
+        </div>
+
+        <div className="mt-4 rounded-(--radius-card) bg-white/55 p-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="repeat" className="mb-1.5 flex items-center gap-2 font-semibold">
+                <Repeat aria-hidden="true" className="size-4.5 text-pen-dark" />
+                Give it again
+              </label>
+              <select id="repeat" name="repeat" value={gap} onChange={(e) => setGap(Number(e.target.value))} className="field w-full">
+                <option value={0}>Just this once</option>
+                <option value={1}>Every day</option>
+                <option value={2}>Every 2 days</option>
+                <option value={7}>Every week</option>
+                <option value={14}>Every 2 weeks</option>
+              </select>
+            </div>
+            {gap > 0 ? (
+              <div>
+                <label htmlFor="times" className="mb-1.5 block font-semibold">How many times in all</label>
+                <input id="times" name="times" type="number" inputMode="numeric" min={2} max={30} required value={Number.isNaN(times) ? "" : times} onChange={(e) => setTimes(e.target.valueAsNumber)} className="field w-full" />
+              </div>
+            ) : null}
+          </div>
+          {gap > 0 && count >= 2 ? (
+            <p role="status" className="mt-3 text-[0.95rem]">
+              <span className="font-semibold">
+                {count} times{gap % 7 === 0 ? `, on ${weekdayName(dates[0])}s` : ""}:
+              </span>{" "}
+              {dates.length <= 6 ? dates.map(shortDay).join(", ") : `${dates.slice(0, 3).map(shortDay).join(", ")} and so on, the last on ${shortDay(dates[dates.length - 1])}`}.
+              <span className="block text-[0.88rem] text-ink-soft">
+                The file is uploaded once and reused each time. Each one appears on its date, with the same number of days to finish. You can stop the repeat whenever you like.
+              </span>
+            </p>
+          ) : null}
+        </div>
+
+        {already.length > 0 ? (
+          <div role="status" className="mt-4 flex gap-3 rounded-(--radius-control) bg-[#fff6d6] px-4 py-3 text-[0.95rem]">
+            <Info aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+            <div>
+              <p className="font-semibold">Already given. You can still give it again.</p>
+              <ul className="mt-1">
+                {already.map((holding) => (
+                  <li key={`${holding.studentId}-${holding.itemId}`}>
+                    {holding.name} {holding.lastOn > today ? "is due to get" : "has had"} {holding.itemTitle}
+                    {holding.times > 1 ? ` ${holding.times} times, the latest on ${shortDay(holding.lastOn)}` : ` (${shortDay(holding.lastOn)})`}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        ) : null}
 
         {state.error ? (
           <p role="alert" className="mt-4 rounded-(--radius-control) border border-alert/25 bg-alert-tint px-4 py-3 text-[0.95rem] text-alert">{state.error}</p>

@@ -85,6 +85,11 @@ for the menu, cards and bars; deep ink text; one green for actions and the curre
   now. Until then each notice has "Open in email", which opens her own email with the address, subject
   and wording filled in, and "I have sent this" to record it. Parents' email addresses therefore matter
   for notices as well as sign-in.
+- 5 Dec: she asked to be able to add more files and videos to the library whenever she needs, as she
+  keeps creating new questions and materials. This is how the library already works: there is no limit
+  on the number of items and files can be added at any time, many at once. The same must hold for
+  videos on day 7 (add at any time, many at once, no fixed total). Storage size is a hosting matter,
+  not a portal limit: see the video hosting decision.
 - 3 Dec: she asked for the schedule to read like a normal calendar: 9am at the top, running down in clock
   order to the 8pm slot, the same for every day. Done on day 4. The spreadsheet import still reads her
   own sheet layout (evenings first), so nothing changes for her files.

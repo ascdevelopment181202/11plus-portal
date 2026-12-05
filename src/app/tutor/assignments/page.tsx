@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { CheckCheck, Clock, FileText } from "lucide-react";
+import { CalendarClock, CheckCheck, Clock, FileText, Repeat } from "lucide-react";
 import { ConfirmButton } from "@/components/confirm-button";
 import { EmptyState } from "@/components/empty-state";
 import { AssignmentsPreview } from "@/components/section-previews";
-import { longDayName, stampUK } from "@/lib/dates";
+import { longDayName, shortDay, stampUK } from "@/lib/dates";
 import { getLibrary, listSends, type Send } from "@/lib/library";
-import { takeBack } from "./actions";
+import { stopRepeat, takeBack } from "./actions";
 import { LibraryPanel } from "./library-panel";
 
 export const metadata: Metadata = { title: "Assignments" };
@@ -49,7 +49,7 @@ async function Lists({ showingSent, given }: { showingSent: boolean; given?: str
       active ? "bg-white text-pen-dark shadow-[0_1px_2px_rgb(19_28_51/0.06),0_10px_20px_-12px_rgb(19_28_51/0.35)]" : "text-ink-soft hover:bg-white/55 hover:text-ink"
     }`;
   const badge = "rounded-full bg-ink/8 px-2 py-0.5 text-[0.8rem] tabular-nums";
-  const [worksheets, students] = /^\d+x\d+$/.test(given ?? "") ? given!.split("x").map(Number) : [0, 0];
+  const [worksheets, students, repeats] = /^\d+x\d+(x\d+)?$/.test(given ?? "") ? given!.split("x").map(Number) : [0, 0];
 
   return (
     <>
@@ -68,7 +68,8 @@ async function Lists({ showingSent, given }: { showingSent: boolean; given?: str
         <>
           {worksheets > 0 ? (
             <p role="status" className="mb-4 rounded-(--radius-control) bg-pen-tint px-4 py-3 font-semibold text-pen-dark">
-              {worksheets} {worksheets === 1 ? "worksheet" : "worksheets"} given to {students} {students === 1 ? "student" : "students"}. It is on their home screens now.
+              {worksheets} {worksheets === 1 ? "worksheet" : "worksheets"} given to {students} {students === 1 ? "student" : "students"}
+              {repeats ? `, ${repeats} times. Each one appears on its date.` : "."}
             </p>
           ) : null}
           {sends.length === 0 ? (
@@ -90,9 +91,14 @@ async function Lists({ showingSent, given }: { showingSent: boolean; given?: str
 
 const list = (names: string[], max: number) => (names.length <= max ? names.join(", ") : `${names.slice(0, max).join(", ")} and ${names.length - max} more`);
 
+const REPEAT_WORDS: Record<number, string> = { 1: "every day", 2: "every 2 days", 7: "every week", 14: "every 2 weeks" };
+
 function SendCard({ send }: { send: Send }) {
-  const total = send.rows.length;
-  const all = send.opened === total;
+  const all = send.released > 0 && send.opened === send.released;
+  const repeating = send.occurrences > 1;
+  const visible = send.rows.filter((row) => !row.upcoming);
+  const comingDates = [...new Set(send.rows.filter((row) => row.upcoming).map((row) => row.availableOn))].sort();
+  const notStarted = send.released === 0;
   return (
     <li className="glass rounded-(--radius-panel)">
       <details className="group">
@@ -100,16 +106,30 @@ function SendCard({ send }: { send: Send }) {
           <div className="min-w-0 flex-1 basis-72">
             <p className="text-[0.86rem] font-semibold text-ink-soft">
               {stampUK(send.assignedAt)}
-              {send.dueOn ? ` · to finish by ${longDayName(send.dueOn)}` : ""}
+              {send.dueOn ? ` · ${repeating ? "first one" : ""} to finish by ${longDayName(send.dueOn)}` : ""}
             </p>
             <h2 className="mt-0.5 text-[1.15rem] break-words">{list(send.itemTitles, 3)}</h2>
             <p className="mt-0.5 text-ink-soft">To {list(send.studentNames, 4)}</p>
+            {repeating ? (
+              <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-pen-tint px-3 py-1 text-[0.86rem] font-bold text-pen-dark">
+                <Repeat aria-hidden="true" className="size-4" />
+                Repeats {REPEAT_WORDS[send.repeatDays ?? 0] ?? ""}, {send.occurrences} times, {shortDay(send.firstOn)} to {shortDay(send.lastOn)}
+              </p>
+            ) : notStarted ? (
+              <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-[#fff1b8] px-3 py-1 text-[0.86rem] font-bold">
+                <CalendarClock aria-hidden="true" className="size-4" />
+                Families see it from {longDayName(send.firstOn)}
+              </p>
+            ) : null}
           </div>
           <div className="w-full shrink-0 sm:w-52">
             <div aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-ink/10">
-              <div className="h-full rounded-full bg-pen" style={{ width: `${total ? (send.opened / total) * 100 : 0}%` }} />
+              <div className="h-full rounded-full bg-pen" style={{ width: `${send.released ? (send.opened / send.released) * 100 : 0}%` }} />
             </div>
-            <p className={`mt-1.5 text-[0.88rem] ${all ? "font-semibold text-pen-dark" : "text-ink-soft"}`}>{all ? "All opened" : `${send.opened} of ${total} opened`}</p>
+            <p className={`mt-1.5 text-[0.88rem] ${all ? "font-semibold text-pen-dark" : "text-ink-soft"}`}>
+              {notStarted ? "Not given yet" : all ? "All opened" : `${send.opened} of ${send.released} opened`}
+              {repeating && comingDates.length > 0 ? `, ${comingDates.length} still to come` : ""}
+            </p>
             <p className="mt-0.5 text-[0.85rem] font-semibold text-pen-dark group-open:hidden">Show who has opened it</p>
             <p className="mt-0.5 hidden text-[0.85rem] font-semibold text-pen-dark group-open:block">Hide the detail</p>
           </div>
@@ -117,13 +137,16 @@ function SendCard({ send }: { send: Send }) {
         <div className="px-3 pb-3">
           {send.note ? <p className="mx-2 mb-3 rounded-[12px] bg-white/70 px-3.5 py-2.5 whitespace-pre-line">Your note: {send.note}</p> : null}
           <ul className="grid gap-1.5">
-            {send.rows.map((row) => (
+            {visible.map((row) => (
               <li key={row.assignmentId} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-(--radius-card) bg-white/55 px-4 py-3">
                 <p className="min-w-0 basis-64">
                   <Link href={`/tutor/students/${row.studentId}`} className="font-bold hover:text-pen-dark">
                     {row.studentName}
                   </Link>
-                  <span className="block text-[0.9rem] text-ink-soft">{row.itemTitle}</span>
+                  <span className="block text-[0.9rem] text-ink-soft">
+                    {row.itemTitle}
+                    {repeating ? ` · ${row.occurrence} of ${send.occurrences}, ${shortDay(row.availableOn)}` : ""}
+                  </span>
                 </p>
                 {row.openedBy.length > 0 ? (
                   <p className="flex flex-1 items-center gap-2 text-[0.9rem] font-semibold text-pen-dark">
@@ -138,13 +161,31 @@ function SendCard({ send }: { send: Send }) {
                 )}
                 <form action={takeBack}>
                   <input type="hidden" name="assignmentId" value={row.assignmentId} />
-                  <button type="submit" className="inline-flex h-9 items-center rounded-full px-3 text-[0.86rem] font-semibold text-ink-soft hover:text-alert" aria-label={`Take ${row.itemTitle} back from ${row.studentName}`}>
+                  <button type="submit" className="inline-flex h-9 items-center rounded-full px-3 text-[0.86rem] font-semibold text-ink-soft hover:text-alert" aria-label={`Take ${row.itemTitle}${repeating ? ` (${row.occurrence} of ${send.occurrences})` : ""} back from ${row.studentName}`}>
                     Take back
                   </button>
                 </form>
               </li>
             ))}
           </ul>
+          {comingDates.length > 0 ? (
+            <div className="mx-1 mt-3 rounded-(--radius-card) bg-white/55 px-4 py-3">
+              <p className="flex items-center gap-2 font-semibold">
+                <CalendarClock aria-hidden="true" className="size-4.5 text-pen-dark" />
+                Still to come
+              </p>
+              <p className="mt-1 text-[0.95rem] text-ink-soft">
+                {comingDates.length <= 8 ? comingDates.map(shortDay).join(", ") : `${comingDates.slice(0, 5).map(shortDay).join(", ")} and ${comingDates.length - 5} more, the last on ${shortDay(comingDates[comingDates.length - 1])}`}
+                . Families cannot see these until the date arrives.
+              </p>
+              {repeating ? (
+                <form action={stopRepeat} className="mt-2.5">
+                  <input type="hidden" name="batchId" value={send.batchId} />
+                  <ConfirmButton label="Stop the repeat" question="Cancel the ones still to come? What families already have stays." confirmLabel="Yes, stop it" tone="danger" />
+                </form>
+              ) : null}
+            </div>
+          ) : null}
           <form action={takeBack} className="mt-3 px-1">
             <input type="hidden" name="batchId" value={send.batchId} />
             <ConfirmButton label="Take all of this back" question="Remove it from these students' screens?" confirmLabel="Yes, take it back" tone="danger" />

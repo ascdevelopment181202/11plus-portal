@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Download, ExternalLink, FileText } from "lucide-react";
-import { longDayName, stampUK } from "@/lib/dates";
+import { longDayName, shortDay } from "@/lib/dates";
 import { sizeLabel, typeLabel } from "@/lib/files";
 import type { FamilyWork } from "@/lib/library";
 
@@ -29,7 +29,8 @@ export function WorkList({ work }: { work: FamilyWork[] }) {
                   {isNew ? <span className="ml-2 rounded-full bg-pen px-2 py-0.5 align-middle text-[0.72rem] font-bold text-white">New</span> : null}
                 </h4>
                 <p className="text-[0.88rem] text-ink-soft">
-                  Given {stampUK(entry.assignedAt)} · {typeLabel(entry.fileName)}, {sizeLabel(entry.sizeBytes)}
+                  Given {shortDay(entry.availableOn)}
+                  {entry.occurrences > 1 ? ` · ${entry.occurrence} of ${entry.occurrences}` : ""} · {typeLabel(entry.fileName)}, {sizeLabel(entry.sizeBytes)}
                 </p>
                 {entry.dueOn ? <p className="mt-0.5 text-[0.92rem] font-semibold">To finish by {longDayName(entry.dueOn)}</p> : null}
                 {entry.note ? <p className="mt-1.5 text-[0.98rem] break-words whitespace-pre-line">{entry.note}</p> : null}
