@@ -59,4 +59,37 @@ if (count === 0) {
   await hazel.from("assignment_opens").insert(hers.map((a) => ({ assignment_id: a.id })));
   console.log("added sample sends");
 }
+// Sample lesson videos (short made-up clips) and one sample send of each.
+const VIDEOS = [
+  ["adding-fractions.mp4", "Adding fractions", "Maths", "Fractions", "Year 5", 14],
+  ["nine-times-table-trick.mp4", "The nine times table trick", "Maths", "Times tables", "Year 4", 9],
+  ["odd-one-out-method.mp4", "Odd one out: the method", "Verbal reasoning", "Word groups", "Year 5", 11],
+];
+for (const [file, title, folder, topic, year, seconds] of VIDEOS) {
+  const { data: existing } = await tutor.from("library_items").select("id").eq("title", title).eq("kind", "video").maybeSingle();
+  if (existing) { ids[title] = existing.id; continue; }
+  await tutor.from("library_folders").upsert({ name: folder }, { onConflict: "name", ignoreDuplicates: true });
+  const { data: folderRow } = await tutor.from("library_folders").select("id").eq("name", folder).single();
+  const bytes = readFileSync(`supabase/sample-files/videos/${file}`);
+  const path = `videos/${randomUUID()}/${file}`;
+  const up = await tutor.storage.from("videos").upload(path, bytes, { contentType: "video/mp4" });
+  if (up.error) throw new Error(`Upload of ${file} failed: ${up.error.message}`);
+  const { data: item, error } = await tutor.from("library_items")
+    .insert({ kind: "video", duration_seconds: seconds, title, folder_id: folderRow.id, topic, year_group: year, file_path: path, file_name: file, mime_type: "video/mp4", size_bytes: bytes.length })
+    .select("id").single();
+  if (error) throw new Error(error.message);
+  ids[title] = item.id;
+  console.log("added video", title);
+}
+const { count: videoSends } = await tutor.from("assignments").select("id, library_items!inner(kind)", { count: "exact", head: true }).eq("library_items.kind", "video");
+if (videoSends === 0) {
+  const { data: students } = await tutor.from("students").select("id, full_name").eq("status", "current");
+  const id = (name) => students.find((s) => s.full_name === name).id;
+  const { error } = await tutor.from("assignments").insert([
+    ...["Willow Birch", "Ash Birch"].map((name) => ({ batch_id: ids["Adding fractions"], item_id: ids["Adding fractions"], student_id: id(name), note: "Watch this before the fractions worksheet.", assigned_at: "2026-12-04T16:30:00Z", available_on: "2026-12-04" })),
+    { batch_id: ids["Odd one out: the method"], item_id: ids["Odd one out: the method"], student_id: id("Rowan Oakley"), note: null, assigned_at: "2026-12-05T10:15:00Z", available_on: "2026-12-05" },
+  ]);
+  if (error) throw new Error(error.message);
+  console.log("added sample video sends");
+}
 console.log("library ready");

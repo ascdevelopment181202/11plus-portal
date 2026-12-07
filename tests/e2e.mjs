@@ -156,6 +156,13 @@ async function run(label, size) {
       await noOverflow(page, "given to students");
     }
 
+    // Videos: the same library, for lesson videos.
+    await page.goto(`${BASE}/tutor/videos`);
+    await page.getByRole("heading", { name: "In the library" }).waitFor();
+    await page.getByText("The nine times table trick").first().waitFor();
+    await noOverflow(page, "videos");
+    if (label === "desktop") await videoWalkthrough(browser, page, shot);
+
     // Ex-students live in their own list.
     await page.goto(`${BASE}/tutor/students`);
     await page.getByRole("link", { name: /Ex-students/ }).click();
@@ -341,7 +348,8 @@ async function libraryWalkthrough(browser, page, shot) {
     await hazel.getByRole("heading", { name: "Rowan's worksheets" }).waitFor();
     await hazel.getByText("Please try these two before Friday.").first().waitFor();
     await hazel.getByText("To finish by Friday 11 December").first().waitFor();
-    assert.equal(await hazel.getByText("New", { exact: true }).count(), 2);
+    // The two new worksheets, plus the sample video nobody has watched yet.
+    assert.equal(await hazel.getByText("New", { exact: true }).count(), 3);
     const over = await hazel.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.ok(over <= 0, `worksheets must fit a phone screen (overflow ${over}px)`);
     {
@@ -490,6 +498,154 @@ async function libraryWalkthrough(browser, page, shot) {
 }
 
 /**
+ * Videos as the tutor would use them: add one, play it, give it to one student, check that
+ * family (and only that family) can watch it inside the portal, see it recorded, take it back.
+ */
+async function videoWalkthrough(browser, page, shot) {
+  const supabase = await asTutor();
+  const tidy = async () => {
+    const { data: mine } = await supabase.from("library_items").select("id, file_path").like("file_name", "e2e-%").eq("kind", "video");
+    if (mine?.length) {
+      await supabase.from("library_items").delete().in("id", mine.map((item) => item.id));
+      await supabase.storage.from("videos").remove(mine.map((item) => item.file_path));
+    }
+  };
+  await tidy();
+  const hazelCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-GB" });
+  const loaded = (video) => video.evaluate((el) => new Promise((resolve) => (el.readyState >= 1 ? resolve(el.duration) : (el.onloadedmetadata = () => resolve(el.duration), (el.onerror = () => resolve(-1))))));
+  try {
+    await page.goto(`${BASE}/tutor/videos`);
+    await page.waitForLoadState("networkidle");
+    assert.equal(await page.getByRole("link", { name: "Videos" }).first().getAttribute("aria-current"), "page", "the Videos menu item is lit");
+
+    // Adding: a video, and a file that is not a video. The length is read before upload.
+    const clip = readFileSync("supabase/sample-files/videos/nine-times-table-trick.mp4");
+    await page.getByLabel("Choose files to add").setInputFiles([
+      { name: "e2e-number_bonds-to-ten.mp4", mimeType: "video/mp4", buffer: clip },
+      { name: "e2e-notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") },
+    ]);
+    await page.getByText(/This kind of file cannot be added here. Use an MP4, MOV or WebM video/).waitFor();
+    await page.getByText(/e2e-number_bonds-to-ten.mp4 · 9 s/).waitFor();
+    await page.getByLabel("Title for e2e-number_bonds-to-ten.mp4").fill("Number bonds to ten");
+    await page.getByLabel("Folder", { exact: true }).fill("Maths");
+    await page.getByLabel("Topic (optional)").fill("Number bonds");
+    await shot(page, "tutor-videos-adding");
+    await page.getByRole("button", { name: "Add 1 video to the library" }).click();
+    await page.getByText("1 video added to the library.").waitFor();
+    await page.getByText("Number bonds to ten").waitFor();
+    const { data: stored } = await supabase.from("library_items").select("id, kind, file_path, size_bytes, mime_type, duration_seconds").eq("title", "Number bonds to ten").single();
+    assert.equal(stored.kind, "video");
+    assert.equal(stored.size_bytes, clip.length);
+    assert.equal(stored.mime_type, "video/mp4");
+    assert.equal(stored.duration_seconds, 9);
+    assert.ok(stored.file_path.startsWith("videos/"));
+    // It is not mixed into the worksheets.
+    const { data: docs } = await supabase.from("library_items").select("id").eq("kind", "document");
+    assert.equal(docs.length, 6);
+    await shot(page, "tutor-videos");
+
+    // The tutor can play it in the library.
+    await page.getByRole("button", { name: "Play Number bonds to ten" }).click();
+    const own = page.locator("dialog video");
+    assert.ok((await loaded(own)) > 8, "the video loads in the tutor's player");
+    await page.waitForTimeout(600);
+    await shot(page, "tutor-video-player");
+    await page.getByRole("button", { name: "Close" }).click();
+
+    // Give it to one student, from the Videos section.
+    await page.getByRole("link", { name: "Give Number bonds to ten to students" }).click();
+    await page.waitForURL(/\/tutor\/videos\/assign/);
+    await page.getByText("1 video", { exact: true }).waitFor();
+    await page.waitForLoadState("networkidle");
+    await page.getByLabel(/Rowan Oakley/).check();
+    await page.getByLabel("Note for the family (optional)").fill("Watch this before Saturday's lesson.");
+    await page.getByRole("button", { name: "Give to 1 student" }).click();
+    await page.waitForURL(/\/tutor\/videos\?show=sent/);
+    await page.getByText("1 video given to 1 student.").waitFor();
+
+    // Rowan's parent sees it, marked New, and watches it inside the portal.
+    const hazel = await hazelCtx.newPage();
+    await signIn(hazel, "hazel.oakley@sample.example");
+    await hazel.waitForURL(`${BASE}/home`);
+    await hazel.getByRole("heading", { name: "Rowan's videos" }).waitFor();
+    await hazel.getByText("Watch this before Saturday's lesson.").waitFor();
+    assert.ok((await hazel.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 0, "videos fit a phone screen");
+    {
+      const before = hazel.viewportSize();
+      const height = await hazel.evaluate(() => document.documentElement.scrollHeight);
+      await hazel.setViewportSize({ width: before.width, height });
+      await hazel.screenshot({ path: "tests/screens/phone-parent-home-videos.png" });
+      await hazel.setViewportSize(before);
+    }
+    await hazel.getByRole("link", { name: "Watch Number bonds to ten" }).click();
+    await hazel.getByRole("heading", { name: "Number bonds to ten", level: 1 }).waitFor();
+    const player = hazel.locator("video");
+    assert.ok((await loaded(player)) > 8, "the video loads in the family's player");
+    assert.equal(await player.getAttribute("controlslist"), "nodownload noremoteplayback");
+    await player.evaluate((el) => { el.muted = true; return el.play().then(() => new Promise((r) => setTimeout(r, 1200))); });
+    assert.ok((await player.evaluate((el) => el.currentTime)) > 0.3, "it actually plays");
+    await player.evaluate((el) => el.pause());
+    assert.ok((await hazel.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 0, "the player fits a phone screen");
+    await hazel.screenshot({ path: "tests/screens/phone-parent-watch.png" });
+    const address = new URL(await player.getAttribute("src"), BASE).toString();
+    // Asking for a download is ignored for videos.
+    const asDownload = await hazelCtx.request.get(`${address}?download=1`);
+    assert.equal(asDownload.status(), 200);
+    assert.ok(!/attachment/.test(asDownload.headers()["content-disposition"] ?? ""), "a video is never handed over as a download");
+
+    // Another family cannot play it or open its page, even with the exact address.
+    {
+      const ctx = await browser.newContext();
+      const other = await ctx.newPage();
+      await signIn(other, "jasper.birch@sample.example");
+      await other.waitForURL(`${BASE}/home`);
+      assert.equal((await ctx.request.get(address)).status(), 404, "another family must not play it");
+      await other.goto(hazel.url());
+      await other.waitForLoadState("networkidle");
+      assert.equal(await other.locator("video").count(), 0, "nor open its page");
+      assert.ok(!(await other.locator("body").innerText()).includes("Number bonds"), "the page tells them nothing about it");
+      await other.goto(`${BASE}/home`);
+      assert.ok(!(await other.locator("body").innerText()).includes("Number bonds"), "nor see it listed");
+      await ctx.close();
+    }
+
+    // The tutor sees it as watched, here, on the student's page and in the video's own record.
+    await page.reload();
+    await page.getByText("All watched").first().waitFor();
+    await page.getByText("Show who has watched it").first().click();
+    await page.getByText(/Watched by Hazel Oakley, /).first().waitFor();
+    await shot(page, "tutor-videos-sent");
+    const { data: rowan } = await supabase.from("students").select("id").eq("full_name", "Rowan Oakley").single();
+    await page.goto(`${BASE}/tutor/students/${rowan.id}`);
+    await page.getByRole("heading", { name: "Videos given to Rowan" }).waitFor();
+    await page.getByText("2 given, 1 watched").waitFor();
+    await shot(page, "tutor-student-videos");
+    await page.goto(`${BASE}/tutor/videos/item/${stored.id}`);
+    await page.getByRole("heading", { name: "Number bonds to ten", level: 1 }).waitFor();
+    await page.getByText(/Watched by Hazel Oakley, /).waitFor();
+
+    // Taking it back stops it playing at once. Removing the video removes the stored file.
+    await page.goto(`${BASE}/tutor/videos?show=sent`);
+    await page.getByText("Show who has watched it").first().click();
+    await page.getByRole("button", { name: "Take Number bonds to ten back from Rowan Oakley" }).click();
+    await page.getByRole("button", { name: "Take Number bonds to ten back from Rowan Oakley" }).waitFor({ state: "detached" });
+    assert.equal((await hazelCtx.request.get(address)).status(), 404, "taken back means it no longer plays");
+    await page.goto(`${BASE}/tutor/videos`);
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Edit Number bonds to ten" }).click();
+    await page.getByRole("heading", { name: "Edit video" }).waitFor();
+    await page.getByRole("button", { name: "Remove from the library" }).click();
+    await page.getByRole("button", { name: "Yes, remove it" }).click();
+    await page.getByText("Number bonds to ten").waitFor({ state: "detached" });
+    const { data: left } = await supabase.storage.from("videos").list(stored.file_path.split("/").slice(0, 2).join("/"));
+    assert.deepEqual(left, [], "the stored video is gone");
+  } finally {
+    await hazelCtx.close();
+    await tidy();
+  }
+}
+
+/**
  * Messages as the tutor would use them: write one, choose who gets it, check the right family
  * sees it and nobody else does, see it recorded as opened, take it back. Then lesson notices.
  */
@@ -574,23 +730,25 @@ async function messagesWalkthrough(browser, page, shot) {
     await page.getByLabel("Lessons from").fill("2026-12-07");
     await page.getByLabel(/^To/).fill("2026-12-08");
     await page.getByRole("button", { name: "Prepare notices" }).click();
-    await page.getByText("2 notices prepared.").waitFor();
+    // Two sample lessons fall on these dates. The walkthrough's own "tomorrow" lesson adds a third when tomorrow is one of them.
+    await page.getByText(/^[23] notices prepared\.$/).waitFor();
     await page.getByText("Reminder from 11+ by Maithili: Rowan's lesson is on Monday 7 December at 5:00pm.").waitFor();
     await page.getByText("Reminder from 11+ by Maithili: Willow's lesson is on Tuesday 8 December at 4:00pm.").waitFor();
     assert.equal(await page.getByLabel("Lessons from").inputValue(), "2026-12-07");
     await page.getByRole("button", { name: "Prepare notices" }).click();
     await page.getByText(/Nothing new to prepare/).waitFor();
-    assert.equal(await page.getByText("Waiting to send").count(), 2);
+    const prepared = await page.getByText("Waiting to send").count();
+    assert.ok(prepared === 2 || prepared === 3, `one notice per parent per lesson (found ${prepared})`);
     const link = await page.getByRole("link", { name: "Open in WhatsApp" }).first().getAttribute("href");
     assert.match(link, /^https:\/\/wa\.me\/447700900\d{3}\?text=Reminder/);
     const mail = await page.getByRole("link", { name: "Open in email" }).first().getAttribute("href");
     assert.match(mail, /^mailto:[a-z.]+@sample\.example\?subject=Lesson%20reminder&body=Reminder/);
     await page.getByRole("button", { name: "I have sent this" }).first().click();
     await page.getByText(/^Sent \d/).waitFor();
-    assert.equal(await page.getByText("Waiting to send").count(), 1);
+    assert.equal(await page.getByText("Waiting to send").count(), prepared - 1);
     await shot(page, "tutor-lesson-notices");
     await page.getByRole("button", { name: /^Remove the notice/ }).first().click();
-    await page.getByRole("button", { name: /^Remove the notice/ }).nth(1).waitFor({ state: "detached" });
+    await page.getByRole("button", { name: /^Remove the notice/ }).nth(prepared - 1).waitFor({ state: "detached" });
     // Nothing is sent automatically: every switch is off and cannot be turned on from the tutor's login.
     await supabase.from("notice_channels").update({ enabled: true }).eq("channel", "text");
     const { data: channels } = await supabase.from("notice_channels").select("enabled");

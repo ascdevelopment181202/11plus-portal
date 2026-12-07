@@ -85,6 +85,9 @@ for the menu, cards and bars; deep ink text; one green for actions and the curre
   now. Until then each notice has "Open in email", which opens her own email with the address, subject
   and wording filled in, and "I have sent this" to record it. Parents' email addresses therefore matter
   for notices as well as sign-in.
+- 7 Dec: no build ran on Sun 6 Dec, so day 7 was built on Mon 7 Dec. Every remaining day moves by one:
+  day 8 = Tue 8 Dec, 9 = Wed 9, 10 = Thu 10, 11 = Fri 11, 12 = Sat 12, 13 = Sun 13, 14 = Mon 14 Dec.
+  The build-order table above still shows the original dates; the day numbers and contents are unchanged.
 - 5 Dec: she asked to be able to add more files and videos to the library whenever she needs, as she
   keeps creating new questions and materials. This is how the library already works: there is no limit
   on the number of items and files can be added at any time, many at once. The same must hold for

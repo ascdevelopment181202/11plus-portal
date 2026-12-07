@@ -1,5 +1,64 @@
 # Progress log (newest first)
 
+## 7 Dec 2026: Day 7, videos in the library. DONE (one day later than planned)
+
+No build ran on Sun 6 Dec. Day 7 was built on Mon 7 Dec, so every remaining day moves by one and the
+build finishes on Mon 14 Dec instead of Sun 13 Dec.
+
+Built
+- Videos is now a full section with the same two lists as Assignments: "Library" and "Given to
+  students". It is the same library and the same code, for items of kind 'video'
+  (src/app/tutor/assignments/section.tsx, used by both sections).
+- Add many videos in one go, at any time, with a progress bar each: MP4, MOV or WebM. The length of
+  each video is read in the browser before upload and shown everywhere. Title, folder, topic and year
+  as for worksheets. Folders are shared between worksheets and videos.
+- Play any video in the library in a pop-up player.
+- Give videos to students exactly as worksheets: everyone, a group or any mix, a note, a date, start
+  later, or repeat. Reminder if a student already has it. The give screen and the record screen live
+  under /tutor/videos too, so the Videos menu item stays lit.
+- Families: each child's card lists their videos with New on unwatched ones and a Watch button. Watch
+  opens the portal's own player page (/home/watch/<id>). There is no download button, the player's
+  download control is switched off, and a request for a download is ignored for videos.
+- Record: "Given to students" shows who has watched each video and when; each student's page lists
+  "Videos given to <name>" with watched or not; each video has its own page listing everyone who has
+  had it.
+- Playback goes through /files/<id>, which checks the person and the database rules on every
+  request and then redirects to a private link (20 minutes for a video, 1 minute for a worksheet).
+- "Next lesson" on the family home no longer shows a lesson earlier today that has already finished.
+- Database: library_items.duration_seconds; private storage bucket "videos" with its own rules
+  (migration 20261207000001). Three made-up sample clips and two sample sends are added by
+  `node tests/seed-library.mjs`.
+
+Limits to know
+- Videos sit in the portal's own storage for now, because no video host has been chosen. That means a
+  50 MB limit per video and 1 GB in total on the current plan, no adaptive streaming, and the stored
+  file is played as uploaded. This proves every screen and rule but cannot hold her 400 videos.
+  The storage sits behind KINDS[kind].bucket in src/lib/files.ts and the /files route, so a host can
+  be swapped in without touching the screens.
+- Day 8 hardening is NOT done yet: no watermark, no right-click block, links last 20 minutes, no
+  silence trimming.
+
+Checks run
+- Type check, lint, production build: pass.
+- Security rules test: 21 of 21 pass. New: a video plays only for the family it was given to; not for
+  another family, an ex-student's family or a signed-out visitor; families cannot add or remove videos.
+- Browser walkthrough at 1440x900 and 390x844: pass, no console errors. New on desktop: upload an MP4
+  and reject a PDF, length read as 9 s, stored size, type and length checked, worksheets unaffected,
+  the tutor's player loads the video, give it to one student from the Videos section, the parent on a
+  phone-sized screen sees it as New and the video really plays, a download request is not honoured,
+  another family cannot play it or open its page, the tutor sees "Watched by" in three places, take it
+  back (stops playing at once), remove it (stored file gone).
+- Supabase security advisor: not re-run (will run on day 8 with the hardening).
+- Screenshots reviewed at both sizes.
+
+Test notes
+- The lesson notices check now accepts 2 or 3 notices, because the walkthrough's own "tomorrow"
+  lesson falls inside its dates on some days.
+
+Needed from Ayush: video hosting decision and account (now blocking real use of videos); sending
+service for email notices; repo to private; client access to the hosted link; leaked password setting.
+Needed from the client: how invoices should be numbered.
+
 ## 5 Dec 2026: Day 6, repeated assignments and the delivery record. DONE
 
 Built

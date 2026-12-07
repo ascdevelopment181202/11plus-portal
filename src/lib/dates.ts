@@ -53,6 +53,11 @@ export function todayInUK(now = new Date()): string {
   return parts; // en-CA formats as YYYY-MM-DD
 }
 
+/** The hour of the day in the UK right now, 0 to 23. */
+export function hourInUK(now = new Date()): number {
+  return Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", hourCycle: "h23" }).format(now));
+}
+
 const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { ...options, timeZone: "UTC" });
 const weekdayLong = format({ weekday: "long" });
 const dayMonth = format({ day: "numeric", month: "short" });

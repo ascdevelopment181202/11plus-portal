@@ -5,33 +5,35 @@ import { CheckCheck, Clock, ExternalLink, Send } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { BackLink } from "@/components/back-link";
 import { shortDay, stampUK } from "@/lib/dates";
-import { sizeLabel, typeLabel } from "@/lib/files";
+import { durationLabel, KINDS, sizeLabel, typeLabel } from "@/lib/files";
 import { getItemRecord } from "@/lib/library";
 
-export const metadata: Metadata = { title: "Who has this worksheet" };
+export const metadata: Metadata = { title: "Who has had this" };
 
 /** The delivery record for one worksheet: every student who has had it, how often, and whether it was opened. */
 export default async function ItemRecordPage({ params }: { params: Promise<{ id: string }> }) {
   const record = await getItemRecord((await params).id);
   if (!record) notFound();
   const { item, rows } = record;
+  const video = item.kind === "video";
+  const base = KINDS[item.kind].base;
   const small = "inline-flex h-11 items-center gap-2 rounded-full border border-hairline bg-white/70 px-4 text-[0.92rem] font-semibold hover:bg-white";
 
   return (
     <>
-      <BackLink href="/tutor/assignments">Library</BackLink>
+      <BackLink href={base}>{video ? "Videos" : "Library"}</BackLink>
       <header className="glass rounded-(--radius-panel) p-5 sm:p-7">
-        <p className="text-[0.9rem] font-semibold text-ink-soft">{[item.folderName, item.topic, item.yearGroup, typeLabel(item.fileName), sizeLabel(item.sizeBytes)].filter(Boolean).join(" · ")}</p>
+        <p className="text-[0.9rem] font-semibold text-ink-soft">{[item.folderName, item.topic, item.yearGroup, typeLabel(item.fileName), video && item.durationSeconds ? durationLabel(item.durationSeconds) : sizeLabel(item.sizeBytes)].filter(Boolean).join(" · ")}</p>
         <h1 className="mt-1 text-[1.9rem] break-words sm:text-[2.2rem]">{item.title}</h1>
         <p className="mt-1 text-ink-soft">Uploaded once, on {stampUK(item.createdAt)}. Every student below uses this one copy.</p>
         <div className="mt-4 flex flex-wrap gap-2">
-          <Link href={`/tutor/assignments/assign?items=${item.id}`} className="inline-flex h-11 items-center gap-2 rounded-full bg-pen px-5 text-[0.95rem] font-semibold text-white hover:bg-pen-dark">
+          <Link href={`${base}/assign?items=${item.id}`} className="inline-flex h-11 items-center gap-2 rounded-full bg-pen px-5 text-[0.95rem] font-semibold text-white hover:bg-pen-dark">
             <Send aria-hidden="true" className="size-4.5" />
             Give to students
           </Link>
           <a href={`/files/${item.id}?from=library`} target="_blank" rel="noreferrer" className={small}>
             <ExternalLink aria-hidden="true" className="size-4.5" />
-            Open
+            {video ? "Play" : "Open"}
           </a>
         </div>
       </header>
@@ -64,14 +66,14 @@ export default async function ItemRecordPage({ params }: { params: Promise<{ id:
                     <p className="flex items-center gap-2 text-[0.92rem] font-semibold text-pen-dark">
                       <CheckCheck aria-hidden="true" className="size-4.5 shrink-0" />
                       <span>
-                        {given > 1 ? `Opened ${row.opened} of ${given}. Last: ` : "Opened by "}
+                        {given > 1 ? `${video ? "Watched" : "Opened"} ${row.opened} of ${given}. Last: ` : video ? "Watched by " : "Opened by "}
                         {row.lastOpened.name}, {stampUK(row.lastOpened.at)}
                       </span>
                     </p>
                   ) : (
                     <p className="flex items-center gap-2 text-[0.92rem] text-ink-soft">
                       <Clock aria-hidden="true" className="size-4 shrink-0" />
-                      {given === 0 ? "Not visible to the family yet" : "Not opened yet"}
+                      {given === 0 ? "Not visible to the family yet" : video ? "Not watched yet" : "Not opened yet"}
                     </p>
                   )}
                 </li>

@@ -6,7 +6,7 @@ import { Avatar } from "@/components/avatar";
 import { BackLink } from "@/components/back-link";
 import { ConfirmButton } from "@/components/confirm-button";
 import { hourLabel, longDayName, shortDay, stampUK, todayInUK, weekdayName } from "@/lib/dates";
-import { listWorkForStudent } from "@/lib/library";
+import { listWorkForStudent, type StudentWork } from "@/lib/library";
 import { countMessagesForStudent } from "@/lib/messages";
 import { listUpcomingLessons } from "@/lib/schedule";
 import { getStudentProfile } from "@/lib/students";
@@ -22,10 +22,17 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
   const student = await getStudentProfile(id);
   if (!student) notFound();
   const [upcoming, sent, work] = await Promise.all([listUpcomingLessons(todayInUK(), student.id), countMessagesForStudent(student.id), listWorkForStudent(student.id)]);
-  const workGiven = work.filter((entry) => !entry.upcoming).length;
-  const workOpened = work.filter((entry) => entry.openedBy.length > 0).length;
-  const workComing = work.length - workGiven;
-  const workText = work.length === 0 ? "Nothing given yet" : `${workGiven} given, ${workOpened} opened${workComing > 0 ? `, ${workComing} to come` : ""}`;
+  const worksheets = work.filter((entry) => entry.kind === "document");
+  const videos = work.filter((entry) => entry.kind === "video");
+  /** "3 given, 2 opened, 1 to come" for worksheets; "watched" for videos. */
+  const summary = (entries: StudentWork[], seen: string, none: string) => {
+    if (entries.length === 0) return none;
+    const given = entries.filter((entry) => !entry.upcoming).length;
+    const opened = entries.filter((entry) => entry.openedBy.length > 0).length;
+    return `${given} given, ${opened} ${seen}${entries.length > given ? `, ${entries.length - given} to come` : ""}`;
+  };
+  const workText = summary(worksheets, "opened", "Nothing given yet");
+  const videoText = summary(videos, "watched", "None given yet");
   const messagesText = sent.count === 0 ? "None sent yet" : `${sent.count} sent, latest ${stampUK(sent.latest!)}`;
   const next = upcoming[0];
   const lessonsText = next
@@ -96,37 +103,46 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
           <Record icon={CalendarDays} tint="bg-[#dfe7ff] text-[#3550b8]" label="Lessons" value={lessonsText} />
           <Record icon={MessageSquareText} tint="bg-[#ece4ff] text-[#5b3fb5]" label="Messages" value={messagesText} />
           <Record icon={FileText} tint="bg-pen-tint text-pen-dark" label="Assignments" value={workText} />
-          <Record icon={PlayCircle} tint="bg-[#ffe3d4] text-[#b4532a]" label="Videos" value="None sent yet" />
+          <Record icon={PlayCircle} tint="bg-[#ffe3d4] text-[#b4532a]" label="Videos" value={videoText} />
         </dl>
-        {work.length > 0 ? (
-          <>
-            <h3 className="mt-6 text-[1.08rem]">Worksheets given to {firstName}</h3>
-            <ul className="mt-2 grid gap-1.5">
-              {work.map((entry) => (
-                <li key={entry.assignmentId} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-(--radius-card) bg-white/55 px-4 py-3">
-                  <p className="min-w-0 basis-64 grow">
-                    <a href={`/files/${entry.assignmentId}`} target="_blank" rel="noreferrer" className="font-bold hover:text-pen-dark">
-                      {entry.title}
-                    </a>
-                    <span className="block text-[0.88rem] text-ink-soft">
-                      {entry.upcoming ? "Arrives" : "Given"} {shortDay(entry.availableOn)}
-                      {entry.occurrences > 1 ? ` · ${entry.occurrence} of ${entry.occurrences}` : ""}
-                      {entry.dueOn ? `, to finish by ${longDayName(entry.dueOn)}` : ""}
-                    </span>
-                  </p>
-                  <p className={`text-[0.9rem] ${entry.openedBy.length > 0 ? "font-semibold text-pen-dark" : "text-ink-soft"}`}>
-                    {entry.upcoming
-                      ? "Not visible to the family yet"
-                      : entry.openedBy.length > 0
-                        ? `Opened by ${entry.openedBy.map((reader) => `${reader.name}, ${stampUK(reader.at)}`).join("; ")}`
-                        : "Not opened yet"}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : null}
+        <GivenList heading={`Worksheets given to ${firstName}`} entries={worksheets} video={false} />
+        <GivenList heading={`Videos given to ${firstName}`} entries={videos} video />
       </section>
+    </>
+  );
+}
+
+/** Everything of one kind this student has been given, and whether the family has opened or watched it. */
+function GivenList({ heading, entries, video }: { heading: string; entries: StudentWork[]; video: boolean }) {
+  if (entries.length === 0) return null;
+  return (
+    <>
+      <h3 className="mt-6 text-[1.08rem]">{heading}</h3>
+      <ul className="mt-2 grid gap-1.5">
+        {entries.map((entry) => (
+          <li key={entry.assignmentId} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-(--radius-card) bg-white/55 px-4 py-3">
+            <p className="min-w-0 basis-64 grow">
+              <a href={`/files/${entry.assignmentId}`} target="_blank" rel="noreferrer" className="font-bold hover:text-pen-dark">
+                {entry.title}
+              </a>
+              <span className="block text-[0.88rem] text-ink-soft">
+                {entry.upcoming ? "Arrives" : "Given"} {shortDay(entry.availableOn)}
+                {entry.occurrences > 1 ? ` · ${entry.occurrence} of ${entry.occurrences}` : ""}
+                {entry.dueOn ? `, to finish by ${longDayName(entry.dueOn)}` : ""}
+              </span>
+            </p>
+            <p className={`text-[0.9rem] ${entry.openedBy.length > 0 ? "font-semibold text-pen-dark" : "text-ink-soft"}`}>
+              {entry.upcoming
+                ? "Not visible to the family yet"
+                : entry.openedBy.length > 0
+                  ? `${video ? "Watched" : "Opened"} by ${entry.openedBy.map((reader) => `${reader.name}, ${stampUK(reader.at)}`).join("; ")}`
+                  : video
+                    ? "Not watched yet"
+                    : "Not opened yet"}
+            </p>
+          </li>
+        ))}
+      </ul>
     </>
   );
 }

@@ -1,5 +1,5 @@
 import "server-only";
-import { addDays, daysInMonth } from "@/lib/dates";
+import { addDays, daysInMonth, hourInUK, todayInUK } from "@/lib/dates";
 import { createClient } from "@/lib/supabase/server";
 
 export type LessonStatus = "confirmed" | "unconfirmed" | "cancelled";
@@ -75,5 +75,7 @@ export async function listUpcomingLessons(from: string, studentId?: string, limi
   if (studentId) query = query.eq("student_id", studentId);
   const { data, error } = await query;
   if (error) throw new Error(`Could not load lessons: ${error.message}`);
-  return (data as Row[]).map(toLesson);
+  // A lesson earlier today that has already finished is no longer "upcoming".
+  const hour = from === todayInUK() ? hourInUK() : -1;
+  return (data as Row[]).map(toLesson).filter((lesson) => lesson.day > from || lesson.startHour >= hour);
 }

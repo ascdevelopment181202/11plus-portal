@@ -5,20 +5,26 @@ import { startTransition, useActionState, useState, type FormEvent } from "react
 import { FileText, Info, Repeat, Send, X } from "lucide-react";
 import { StudentPicker, type PickerGroup, type PickerStudent } from "@/components/student-picker";
 import { addDays, shortDay, weekdayName } from "@/lib/dates";
-import { sizeLabel, typeLabel } from "@/lib/files";
+import { durationLabel, sizeLabel, typeLabel } from "@/lib/files";
 import type { Holding } from "@/lib/library";
 import { assignItems, type ActionResult } from "../actions";
 
-type Item = { id: string; title: string; fileName: string; sizeBytes: number };
+type Item = { id: string; title: string; fileName: string; sizeBytes: number; durationSeconds: number | null };
 
 /** Give one or several worksheets to everyone, a group, or any mix of students. */
 export function AssignForm({
+  base,
+  nouns,
   items: initial,
   students,
   groups,
   holdings,
   today,
 }: {
+  /** The section to go back to: Assignments for worksheets, Videos for videos. */
+  base: string;
+  /** What is being given, singular and plural: "worksheet", "worksheets". */
+  nouns: [string, string];
   items: Item[];
   students: PickerStudent[];
   groups: PickerGroup[];
@@ -35,7 +41,7 @@ export function AssignForm({
   const count = gap > 0 ? Math.min(Math.max(times || 0, 0), 30) : 1;
   const dates = Array.from({ length: count }, (_, n) => addDays(start || today, n * gap));
 
-  // Ticked students who already have one of these worksheets. A reminder, not a block.
+  // Ticked students who already have one of these. A reminder, not a block.
   const already = holdings
     .filter((holding) => chosen.has(holding.studentId) && items.some((item) => item.id === holding.itemId))
     .map((holding) => ({ ...holding, name: students.find((student) => student.id === holding.studentId)?.fullName ?? "" }))
@@ -56,7 +62,7 @@ export function AssignForm({
     <form onSubmit={submit} className="grid gap-5 lg:grid-cols-[1fr_22rem] lg:items-start">
       <section aria-label="What you are giving" className="glass rounded-(--radius-panel) p-5 sm:p-6">
         <h2 className="text-[1.2rem]">
-          {items.length} {items.length === 1 ? "worksheet" : "worksheets"}
+          {items.length} {items.length === 1 ? nouns[0] : nouns[1]}
         </h2>
         <ul className="mt-3 grid gap-2">
           {items.map((item) => (
@@ -68,7 +74,7 @@ export function AssignForm({
               <span className="min-w-0 flex-1">
                 <span className="block font-bold break-words">{item.title}</span>
                 <span className="block text-[0.86rem] text-ink-soft">
-                  {typeLabel(item.fileName)} · {sizeLabel(item.sizeBytes)}
+                  {typeLabel(item.fileName)} · {item.durationSeconds ? durationLabel(item.durationSeconds) : sizeLabel(item.sizeBytes)}
                 </span>
               </span>
               {items.length > 1 ? (
@@ -124,7 +130,7 @@ export function AssignForm({
               </span>{" "}
               {dates.length <= 6 ? dates.map(shortDay).join(", ") : `${dates.slice(0, 3).map(shortDay).join(", ")} and so on, the last on ${shortDay(dates[dates.length - 1])}`}.
               <span className="block text-[0.88rem] text-ink-soft">
-                The file is uploaded once and reused each time. Each one appears on its date, with the same number of days to finish. You can stop the repeat whenever you like.
+                It is uploaded once and reused each time. Each one appears on its date, with the same number of days to finish. You can stop the repeat whenever you like.
               </span>
             </p>
           ) : null}
@@ -160,7 +166,7 @@ export function AssignForm({
             <Send aria-hidden="true" className="size-5" />
             {pending ? "Giving" : chosen.size === 0 ? "Give to students" : `Give to ${chosen.size} ${chosen.size === 1 ? "student" : "students"}`}
           </button>
-          <Link href="/tutor/assignments" className="inline-flex h-13 items-center rounded-(--radius-control) px-4 font-semibold text-ink-soft hover:text-ink">
+          <Link href={base} className="inline-flex h-13 items-center rounded-(--radius-control) px-4 font-semibold text-ink-soft hover:text-ink">
             Cancel
           </Link>
         </div>

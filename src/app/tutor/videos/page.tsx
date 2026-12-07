@@ -1,18 +1,17 @@
 import type { Metadata } from "next";
-import { PlayCircle } from "lucide-react";
-import { PageHeader } from "@/components/page-header";
-import { EmptyState } from "@/components/empty-state";
-import { VideosPreview } from "@/components/section-previews";
+import { LibrarySection } from "../assignments/section";
 
 export const metadata: Metadata = { title: "Videos" };
 
-export default function Page() {
+export default async function VideosPage({ searchParams }: { searchParams: Promise<{ show?: string; given?: string }> }) {
+  const { show, given } = await searchParams;
   return (
-    <>
-      <PageHeader title="Videos" lead="Lesson videos you have sent to students." />
-      <EmptyState icon={PlayCircle} title="No videos sent yet" preview={<VideosPreview />}>
-        <p>Every video you send is recorded under the student it went to, so you can always check what a family has received.</p>
-      </EmptyState>
-    </>
+    <LibrarySection
+      kind="video"
+      title="Videos"
+      lead="Keep every lesson video in one library. Upload it once, add new ones whenever you like, and give any video to any student or group."
+      show={show}
+      given={given}
+    />
   );
 }

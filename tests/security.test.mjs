@@ -274,14 +274,14 @@ test("a family sees only work given to its own child, and nothing else in the li
 
   const hazel = await signedIn("hazel.oakley@sample.example");
   const { data: hers } = await hazel.from("library_items").select("title");
-  assert.deepEqual(hers.map((i) => i.title), ["Synonyms, set 1"]);
+  assert.deepEqual(hers.map((i) => i.title).sort(), ["Odd one out: the method", "Synonyms, set 1"]);
   const { data: work } = await hazel.from("assignments").select("students(full_name)");
   assert.ok(work.length >= 1 && work.every((a) => a.students.full_name === "Rowan Oakley"));
   assert.deepEqual((await hazel.from("library_folders").select("id")).data, [], "folders are not visible to families");
 
   const jasper = await signedIn("jasper.birch@sample.example");
   const { data: his } = await jasper.from("library_items").select("title");
-  assert.deepEqual(his.map((i) => i.title).sort(), ["Fractions practice", "Times tables sheet"]);
+  assert.deepEqual(his.map((i) => i.title).sort(), ["Adding fractions", "Fractions practice", "Times tables sheet"]);
   const { data: opens } = await jasper.from("assignment_opens").select("user_id");
   const { data: me } = await jasper.auth.getUser();
   assert.ok(opens.every((o) => o.user_id === me.user.id), "nobody sees when another family opened something");
@@ -376,4 +376,27 @@ test("a repeat that has not arrived yet is invisible to the family: the entry, t
   } finally {
     await tutor.from("assignments").delete().eq("batch_id", batch);
   }
+});
+
+// ---- Day 7: videos ----
+
+test("a video plays only for the family it was given to, and families cannot add or remove videos", async () => {
+  const tutor = await signedIn("tutor@sample.example");
+  const { data: videos } = await tutor.from("library_items").select("id, title, file_path").eq("kind", "video");
+  assert.ok(videos.length >= 3, "the sample videos are there (run node tests/seed-library.mjs)");
+  const path = (title) => videos.find((v) => v.title === title).file_path;
+
+  const hazel = await signedIn("hazel.oakley@sample.example");
+  const files = hazel.storage.from("videos");
+  assert.ok((await files.createSignedUrl(path("Odd one out: the method"), 30)).data?.signedUrl, "her child's video plays");
+  assert.ok((await files.createSignedUrl(path("Adding fractions"), 30)).error, "another family's video does not");
+  assert.ok((await files.createSignedUrl(path("The nine times table trick"), 30)).error, "a video never given out does not");
+  assert.ok((await files.upload("videos/intruder/x.mp4", "x", { contentType: "video/mp4" })).error, "cannot add a video");
+  await files.remove([path("Odd one out: the method")]);
+  assert.ok((await tutor.storage.from("videos").createSignedUrl(path("Odd one out: the method"), 30)).data?.signedUrl, "the video is still there");
+
+  const leaver = await signedIn("clementine.maple@sample.example");
+  assert.ok((await leaver.storage.from("videos").createSignedUrl(path("Odd one out: the method"), 30)).error, "an ex-student's family cannot play anything");
+  const anon = client();
+  assert.ok((await anon.storage.from("videos").createSignedUrl(path("Odd one out: the method"), 30)).error, "nor can someone who is not signed in");
 });

@@ -1,5 +1,6 @@
 import "server-only";
 import { todayInUK } from "@/lib/dates";
+import type { ResourceKind } from "@/lib/files";
 import { createClient } from "@/lib/supabase/server";
 
 type One<T> = T | T[] | null;
@@ -9,6 +10,9 @@ export type Folder = { id: string; name: string };
 
 export type LibraryItem = {
   id: string;
+  kind: ResourceKind;
+  /** For a video, how long it runs. */
+  durationSeconds: number | null;
   title: string;
   folderId: string | null;
   folderName: string | null;
@@ -21,9 +25,11 @@ export type LibraryItem = {
   givenTo: number;
 };
 
-const ITEM_COLUMNS = "id, title, folder_id, topic, year_group, file_name, size_bytes, created_at, library_folders(name), assignments(student_id)";
+const ITEM_COLUMNS = "id, kind, duration_seconds, title, folder_id, topic, year_group, file_name, size_bytes, created_at, library_folders(name), assignments(student_id)";
 type ItemRow = {
   id: string;
+  kind: ResourceKind;
+  duration_seconds: number | null;
   title: string;
   folder_id: string | null;
   topic: string | null;
@@ -36,6 +42,8 @@ type ItemRow = {
 };
 const toItem = (row: ItemRow): LibraryItem => ({
   id: row.id,
+  kind: row.kind,
+  durationSeconds: row.duration_seconds,
   title: row.title,
   folderId: row.folder_id,
   folderName: one(row.library_folders)?.name ?? null,
@@ -47,11 +55,11 @@ const toItem = (row: ItemRow): LibraryItem => ({
   givenTo: new Set(row.assignments.map((a) => a.student_id)).size,
 });
 
-/** Everything in the library (documents), newest first, with the folders. Tutor only. */
-export async function getLibrary(): Promise<{ items: LibraryItem[]; folders: Folder[] }> {
+/** Everything of one kind in the library (worksheets or videos), newest first, with all the folders. Tutor only. */
+export async function getLibrary(kind: ResourceKind): Promise<{ items: LibraryItem[]; folders: Folder[] }> {
   const supabase = await createClient();
   const [items, folders] = await Promise.all([
-    supabase.from("library_items").select(ITEM_COLUMNS).eq("kind", "document").order("created_at", { ascending: false }).order("title"),
+    supabase.from("library_items").select(ITEM_COLUMNS).eq("kind", kind).order("created_at", { ascending: false }).order("title"),
     supabase.from("library_folders").select("id, name").order("name"),
   ]);
   if (items.error || folders.error) throw new Error(`Could not load the library: ${(items.error ?? folders.error)!.message}`);
@@ -115,12 +123,12 @@ type AssignmentRow = {
   occurrence: number;
   occurrences: number;
   repeat_days: number | null;
-  library_items: One<{ title: string; file_name: string; size_bytes: number }>;
+  library_items: One<{ title: string; kind: ResourceKind; duration_seconds: number | null; file_name: string; size_bytes: number }>;
   students: One<{ full_name: string }>;
   assignment_opens: { user_id: string; opened_at: string }[];
 };
 const ASSIGNMENT_COLUMNS =
-  "id, batch_id, item_id, student_id, note, due_on, assigned_at, available_on, occurrence, occurrences, repeat_days, library_items(title, file_name, size_bytes), students(full_name), assignment_opens(user_id, opened_at)";
+  "id, batch_id, item_id, student_id, note, due_on, assigned_at, available_on, occurrence, occurrences, repeat_days, library_items(title, kind, duration_seconds, file_name, size_bytes), students(full_name), assignment_opens(user_id, opened_at)";
 
 async function namesOf(supabase: Awaited<ReturnType<typeof createClient>>, rows: AssignmentRow[]): Promise<Map<string, string>> {
   const ids = [...new Set(rows.flatMap((row) => row.assignment_opens.map((open) => open.user_id)))];
@@ -138,7 +146,7 @@ const toSendRow = (row: AssignmentRow, names: Map<string, string>, today = today
   upcoming: row.available_on > today,
   assignmentId: row.id,
   itemId: row.item_id,
-  itemTitle: one(row.library_items)?.title ?? "Removed worksheet",
+  itemTitle: one(row.library_items)?.title ?? "Removed item",
   studentId: row.student_id,
   studentName: one(row.students)?.full_name ?? "Unknown student",
   openedBy: row.assignment_opens
@@ -146,12 +154,12 @@ const toSendRow = (row: AssignmentRow, names: Map<string, string>, today = today
     .map((open) => ({ name: names.get(open.user_id) ?? "Someone in the family", at: open.opened_at })),
 });
 
-/** Everything the tutor has given out, newest send first. */
-export async function listSends(): Promise<Send[]> {
+/** Everything of one kind the tutor has given out, newest send first. */
+export async function listSends(kind: ResourceKind): Promise<Send[]> {
   const supabase = await createClient();
   const { data, error } = await supabase.from("assignments").select(ASSIGNMENT_COLUMNS).order("assigned_at", { ascending: false }).limit(3000);
   if (error) throw new Error(`Could not load what has been sent: ${error.message}`);
-  const rows = data as unknown as AssignmentRow[];
+  const rows = (data as unknown as AssignmentRow[]).filter((row) => one(row.library_items)?.kind === kind);
   const names = await namesOf(supabase, rows);
 
   const sends = new Map<string, Send>();
@@ -193,7 +201,7 @@ export async function listSends(): Promise<Send[]> {
   return [...sends.values()];
 }
 
-export type StudentWork = { assignmentId: string; title: string; availableOn: string; upcoming: boolean; occurrence: number; occurrences: number; dueOn: string | null; openedBy: Opened[] };
+export type StudentWork = { assignmentId: string; kind: ResourceKind; title: string; availableOn: string; upcoming: boolean; occurrence: number; occurrences: number; dueOn: string | null; openedBy: Opened[] };
 
 /** For a student's page: every worksheet this student has been given, newest first. */
 export async function listWorkForStudent(studentId: string): Promise<StudentWork[]> {
@@ -204,7 +212,8 @@ export async function listWorkForStudent(studentId: string): Promise<StudentWork
   const names = await namesOf(supabase, rows);
   return rows.map((row) => ({
     assignmentId: row.id,
-    title: one(row.library_items)?.title ?? "Removed worksheet",
+    kind: one(row.library_items)?.kind ?? "document",
+    title: one(row.library_items)?.title ?? "Removed item",
     availableOn: row.available_on,
     upcoming: row.available_on > todayInUK(),
     occurrence: row.occurrence,
@@ -216,6 +225,8 @@ export async function listWorkForStudent(studentId: string): Promise<StudentWork
 
 export type FamilyWork = {
   assignmentId: string;
+  kind: ResourceKind;
+  durationSeconds: number | null;
   studentId: string;
   title: string;
   fileName: string;
@@ -230,7 +241,7 @@ export type FamilyWork = {
 };
 
 /**
- * Worksheets for the signed-in parent or child, newest first. The database rules return
+ * Worksheets and videos for the signed-in parent or child, newest first. The database rules return
  * only what was given to their own child.
  */
 export async function listWorkForFamily(userId: string): Promise<FamilyWork[]> {
@@ -248,6 +259,8 @@ export async function listWorkForFamily(userId: string): Promise<FamilyWork[]> {
       const item = one(row.library_items)!;
       return {
         assignmentId: row.id,
+        kind: item.kind,
+        durationSeconds: item.duration_seconds,
         studentId: row.student_id,
         title: item.title,
         fileName: item.file_name,

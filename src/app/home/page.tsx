@@ -16,6 +16,7 @@ import { Avatar } from "@/components/avatar";
 import { Brand } from "@/components/brand";
 import { SignOutButton } from "@/components/sign-out-button";
 import { MessageList } from "./message-list";
+import { VideoList } from "./video-list";
 import { WorkList } from "./work-list";
 
 export const metadata: Metadata = { title: "Home" };
@@ -79,7 +80,13 @@ async function FamilyHome() {
 
       <div className="mt-7 space-y-5">
         {children.map((child) => {
-          const theirs = work.filter((entry) => entry.studentId === child.id);
+          const theirs = work.filter(
+            (entry) =>
+              entry.studentId === child.id && entry.kind === "document",
+          );
+          const videos = work.filter(
+            (entry) => entry.studentId === child.id && entry.kind === "video",
+          );
           return (
             <section
               key={child.id}
@@ -112,13 +119,13 @@ async function FamilyHome() {
                   icon={FileText}
                   tint="bg-pen-tint text-pen-dark"
                   label="Worksheets"
-                  value={worksheetsText(theirs)}
+                  value={countText(theirs, "worksheet")}
                 />
                 <Tile
                   icon={PlayCircle}
                   tint="bg-[#ffe3d4] text-[#b4532a]"
                   label="Videos"
-                  value="No videos yet"
+                  value={countText(videos, "video")}
                 />
               </dl>
               {theirs.length > 0 ? (
@@ -129,6 +136,16 @@ async function FamilyHome() {
                       : `${child.fullName.split(" ")[0]}'s worksheets`}
                   </h3>
                   <WorkList work={theirs} />
+                </div>
+              ) : null}
+              {videos.length > 0 ? (
+                <div className="px-2 pb-2">
+                  <h3 className="px-2 pt-2 pb-2 text-[1.1rem]">
+                    {isChild
+                      ? "Your videos"
+                      : `${child.fullName.split(" ")[0]}'s videos`}
+                  </h3>
+                  <VideoList videos={videos} />
                 </div>
               ) : null}
             </section>
@@ -162,10 +179,11 @@ function nextLessonText(lessons: Lesson[]): string {
   return `${longDayName(next.day)} at ${hourLabel(next.startHour)}${next.status === "unconfirmed" ? " (to be confirmed)" : ""}`;
 }
 
-function worksheetsText(work: FamilyWork[]): string {
-  if (work.length === 0) return "Nothing given yet";
+function countText(work: FamilyWork[], noun: string): string {
+  if (work.length === 0)
+    return noun === "video" ? "No videos yet" : "Nothing given yet";
   const fresh = work.filter((entry) => entry.unopened).length;
-  return `${work.length} ${work.length === 1 ? "worksheet" : "worksheets"}${fresh > 0 ? `, ${fresh} new` : ""}`;
+  return `${work.length} ${work.length === 1 ? noun : `${noun}s`}${fresh > 0 ? `, ${fresh} new` : ""}`;
 }
 
 function Tile({
