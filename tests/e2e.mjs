@@ -519,13 +519,15 @@ async function videoWalkthrough(browser, page, shot) {
     assert.equal(await page.getByRole("link", { name: "Videos" }).first().getAttribute("aria-current"), "page", "the Videos menu item is lit");
 
     // Adding: a video, and a file that is not a video. The length is read before upload.
-    const clip = readFileSync("supabase/sample-files/videos/nine-times-table-trick.mp4");
+    // This clip has sound for 8 seconds and then 4 seconds of silence.
+    const clip = readFileSync("supabase/sample-files/videos/long-division-silent-ending.mp4");
     await page.getByLabel("Choose files to add").setInputFiles([
       { name: "e2e-number_bonds-to-ten.mp4", mimeType: "video/mp4", buffer: clip },
       { name: "e2e-notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") },
     ]);
     await page.getByText(/This kind of file cannot be added here. Use an MP4, MOV or WebM video/).waitFor();
-    await page.getByText(/e2e-number_bonds-to-ten.mp4 · 9 s/).waitFor();
+    await page.getByText(/e2e-number_bonds-to-ten.mp4 · 12 s/).waitFor();
+    await page.getByText(/The last [34] s are silent, so the video will stop when the sound ends\./).waitFor();
     await page.getByLabel("Title for e2e-number_bonds-to-ten.mp4").fill("Number bonds to ten");
     await page.getByLabel("Folder", { exact: true }).fill("Maths");
     await page.getByLabel("Topic (optional)").fill("Number bonds");
@@ -533,11 +535,14 @@ async function videoWalkthrough(browser, page, shot) {
     await page.getByRole("button", { name: "Add 1 video to the library" }).click();
     await page.getByText("1 video added to the library.").waitFor();
     await page.getByText("Number bonds to ten").waitFor();
-    const { data: stored } = await supabase.from("library_items").select("id, kind, file_path, size_bytes, mime_type, duration_seconds").eq("title", "Number bonds to ten").single();
+    const { data: stored } = await supabase.from("library_items").select("id, kind, file_path, size_bytes, mime_type, duration_seconds, silence_from_seconds, trim_silence").eq("title", "Number bonds to ten").single();
     assert.equal(stored.kind, "video");
     assert.equal(stored.size_bytes, clip.length);
     assert.equal(stored.mime_type, "video/mp4");
-    assert.equal(stored.duration_seconds, 9);
+    assert.equal(stored.duration_seconds, 12);
+    assert.ok(stored.silence_from_seconds > 8 && stored.silence_from_seconds < 9.2, `the sound ends just after 8 s (found ${stored.silence_from_seconds})`);
+    assert.equal(stored.trim_silence, true);
+    await page.getByText(/Number bonds · [89] s · .* · silence trimmed/).waitFor();
     assert.ok(stored.file_path.startsWith("videos/"));
     // It is not mixed into the worksheets.
     const { data: docs } = await supabase.from("library_items").select("id").eq("kind", "document");
@@ -547,7 +552,9 @@ async function videoWalkthrough(browser, page, shot) {
     // The tutor can play it in the library.
     await page.getByRole("button", { name: "Play Number bonds to ten" }).click();
     const own = page.locator("dialog video");
-    assert.ok((await loaded(own)) > 8, "the video loads in the tutor's player");
+    assert.ok((await loaded(own)) > 11, "the video loads in the tutor's player");
+    await page.getByText(/^0:0\d \/ 0:08$/).waitFor(); // the length shown is the trimmed length
+    await page.getByText(/Stops when the sound ends/).waitFor();
     await page.waitForTimeout(600);
     await shot(page, "tutor-video-player");
     await page.getByRole("button", { name: "Close" }).click();
@@ -580,18 +587,41 @@ async function videoWalkthrough(browser, page, shot) {
     await hazel.getByRole("link", { name: "Watch Number bonds to ten" }).click();
     await hazel.getByRole("heading", { name: "Number bonds to ten", level: 1 }).waitFor();
     const player = hazel.locator("video");
-    assert.ok((await loaded(player)) > 8, "the video loads in the family's player");
+    assert.ok((await loaded(player)) > 11, "the video loads in the family's player");
     assert.equal(await player.getAttribute("controlslist"), "nodownload noremoteplayback");
-    await player.evaluate((el) => { el.muted = true; return el.play().then(() => new Promise((r) => setTimeout(r, 1200))); });
-    assert.ok((await player.evaluate((el) => el.currentTime)) > 0.3, "it actually plays");
-    await player.evaluate((el) => el.pause());
-    assert.ok((await hazel.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 0, "the player fits a phone screen");
+    assert.equal(await player.evaluate((el) => el.controls), false, "the browser's own controls (and their download option) are not used");
+    // The viewer's name is on the picture.
+    assert.match(await hazel.locator("[data-watermark]").innerText(), /^Hazel Oakley · \d+ Dec$/);
+    await player.evaluate((el) => { el.muted = true; });
+    await hazel.getByRole("button", { name: "Play Number bonds to ten" }).click();
+    await hazel.waitForFunction(() => document.querySelector("video").currentTime > 0.5);
     await hazel.screenshot({ path: "tests/screens/phone-parent-watch.png" });
+    // It stops where the sound ends, not at the end of the file.
+    await player.evaluate((el) => { el.currentTime = 7.6; });
+    await hazel.getByRole("button", { name: "Watch Number bonds to ten again" }).waitFor();
+    const stoppedAt = await player.evaluate((el) => el.currentTime);
+    assert.ok(stoppedAt > 8 && stoppedAt < 9.6, `playback stops when the sound ends (stopped at ${stoppedAt})`);
+    assert.equal(await player.evaluate((el) => el.paused), true);
+    // The right-click menu is switched off on the player.
+    assert.equal(await player.evaluate((el) => !el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))), true, "right-click is blocked");
+    assert.ok((await hazel.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 0, "the player fits a phone screen");
     const address = new URL(await player.getAttribute("src"), BASE).toString();
     // Asking for a download is ignored for videos.
     const asDownload = await hazelCtx.request.get(`${address}?download=1`);
     assert.equal(asDownload.status(), 200);
     assert.ok(!/attachment/.test(asDownload.headers()["content-disposition"] ?? ""), "a video is never handed over as a download");
+    // The video comes from the portal's own address, piece by piece, with no link to storage to pass on.
+    const piece = await hazelCtx.request.get(address, { headers: { range: "bytes=0-999" }, maxRedirects: 0 });
+    assert.equal(piece.status(), 206);
+    assert.match(piece.headers()["content-range"], /^bytes 0-999\//);
+    assert.equal(piece.headers()["cache-control"], "private, no-store");
+    assert.ok(!piece.headers().location, "no redirect to a storage link");
+    {
+      const ctx = await browser.newContext();
+      const anon = await ctx.request.get(address, { maxRedirects: 0 });
+      assert.equal(anon.status(), 307, "not signed in: sent to sign in");
+      await ctx.close();
+    }
 
     // Another family cannot play it or open its page, even with the exact address.
     {

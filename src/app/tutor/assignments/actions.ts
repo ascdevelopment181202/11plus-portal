@@ -57,7 +57,7 @@ export async function finishUploads(input: {
   folder: string;
   topic: string;
   yearGroup: string;
-  files: { path: string; name: string; title: string; durationSeconds?: number | null }[];
+  files: { path: string; name: string; title: string; durationSeconds?: number | null; silenceFrom?: number | null }[];
 }): Promise<ActionResult> {
   await requireRole("tutor");
   const supabase = await createClient();
@@ -79,8 +79,12 @@ export async function finishUploads(input: {
     const { data: info } = await supabase.storage.from(rules.bucket).info(file.path);
     if (!info) continue; // the upload did not arrive
     const duration = Number(file.durationSeconds);
+    // Where the sound ends, measured in the browser. Only kept if it makes sense for this video.
+    const silenceFrom = Number(file.silenceFrom);
+    const hasSilence = kind === "video" && Number.isFinite(silenceFrom) && silenceFrom >= 1 && Number.isFinite(duration) && silenceFrom < duration - 1;
     rows.push({
       kind,
+      silence_from_seconds: hasSilence ? Math.round(silenceFrom * 100) / 100 : null,
       duration_seconds: kind === "video" && Number.isFinite(duration) && duration > 0 ? Math.min(Math.round(duration), 86400) : null,
       title: file.title.trim().slice(0, 160) || "Untitled",
       folder_id: folderId,
@@ -119,7 +123,14 @@ export async function updateItem(_previous: ActionResult, formData: FormData): P
   }
   const { error } = await supabase
     .from("library_items")
-    .update({ title, folder_id: folderId, topic: clean(formData.get("topic"), 80), year_group: clean(formData.get("yearGroup"), 20) })
+    .update({
+      title,
+      folder_id: folderId,
+      topic: clean(formData.get("topic"), 80),
+      year_group: clean(formData.get("yearGroup"), 20),
+      // Only videos that end in silence show this tick box.
+      ...(formData.get("hasSilence") ? { trim_silence: formData.get("trimSilence") === "on" } : {}),
+    })
     .eq("id", id);
   if (error) return { error: "The changes could not be saved. Please try again." };
   // A folder with nothing left in it is removed, so the list of folders stays tidy.

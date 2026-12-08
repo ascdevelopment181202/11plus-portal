@@ -4,13 +4,14 @@ import { Suspense } from "react";
 import { requireRole } from "@/lib/auth";
 import { BackLink } from "@/components/back-link";
 import { Brand } from "@/components/brand";
-import { longDayName } from "@/lib/dates";
+import { ProtectedPlayer } from "@/components/protected-player";
+import { longDayName, shortDay, todayInUK } from "@/lib/dates";
 import { durationLabel } from "@/lib/files";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Watch" };
 
-type Item = { title: string; kind: string; duration_seconds: number | null };
+type Item = { title: string; kind: string; duration_seconds: number | null; silence_from_seconds: number | string | null; trim_silence: boolean };
 
 /**
  * The portal's own player. A family reaches a video only through an assignment given to
@@ -43,14 +44,14 @@ export default function WatchPage({
 }
 
 async function Player({ params }: { params: Promise<{ id: string }> }) {
-  await requireRole("parent", "student");
+  const user = await requireRole("parent", "student");
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const supabase = await createClient();
   const { data } = await supabase
     .from("assignments")
     .select(
-      "id, note, due_on, students(full_name), library_items(title, kind, duration_seconds)",
+      "id, note, due_on, students(full_name), library_items(title, kind, duration_seconds, silence_from_seconds, trim_silence)",
     )
     .eq("id", id)
     .maybeSingle();
@@ -63,18 +64,14 @@ async function Player({ params }: { params: Promise<{ id: string }> }) {
     Array.isArray(student) ? student[0] : student
   )?.full_name.split(" ")[0];
 
+  // If the end of the video is silent, it stops when the sound ends.
+  const playUntil = item.trim_silence && item.silence_from_seconds ? Number(item.silence_from_seconds) : null;
+  const seconds = playUntil ? Math.round(playUntil) : item.duration_seconds;
+
   return (
     <article className="glass rounded-(--radius-panel) p-3 sm:p-5">
-      {/* Plays here, inside the portal. Each request for the video is checked again, and no download is offered. */}
-      <video
-        src={`/files/${data.id}`}
-        controls
-        playsInline
-        preload="metadata"
-        controlsList="nodownload noremoteplayback"
-        disablePictureInPicture
-        className="aspect-video w-full rounded-(--radius-card) bg-black"
-      />
+      {/* Plays here, inside the portal. Every piece of the video is checked against who is signed in, the viewer's name is shown over it, and no download exists. */}
+      <ProtectedPlayer src={`/files/${data.id}`} title={item.title} watermark={`${user.fullName} · ${shortDay(todayInUK())}`} playUntil={playUntil} />
       <div className="px-2 pt-4 pb-2">
         <h1 className="text-[1.6rem] break-words sm:text-[1.9rem]">
           {item.title}
@@ -82,7 +79,7 @@ async function Player({ params }: { params: Promise<{ id: string }> }) {
         <p className="mt-1 text-ink-soft">
           {[
             firstName ? `For ${firstName}` : null,
-            item.duration_seconds ? durationLabel(item.duration_seconds) : null,
+            seconds ? durationLabel(seconds) : null,
             data.due_on ? `to watch by ${longDayName(data.due_on)}` : null,
           ]
             .filter(Boolean)

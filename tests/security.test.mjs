@@ -400,3 +400,24 @@ test("a video plays only for the family it was given to, and families cannot add
   const anon = client();
   assert.ok((await anon.storage.from("videos").createSignedUrl(path("Odd one out: the method"), 30)).error, "nor can someone who is not signed in");
 });
+
+// ---- Day 8: video protection ----
+
+test("the moment a student is moved to ex-students, the family can no longer play their videos or open their worksheets", async () => {
+  const tutor = await signedIn("tutor@sample.example");
+  const { data: video } = await tutor.from("library_items").select("file_path").eq("title", "Odd one out: the method").single();
+  const { data: sheet } = await tutor.from("library_items").select("file_path").eq("title", "Synonyms, set 1").single();
+  const { data: rowan } = await tutor.from("students").select("id").eq("full_name", "Rowan Oakley").single();
+  const hazel = await signedIn("hazel.oakley@sample.example");
+  assert.ok((await hazel.storage.from("videos").createSignedUrl(video.file_path, 30)).data?.signedUrl, "plays while current");
+  await tutor.from("students").update({ status: "left" }).eq("id", rowan.id);
+  try {
+    assert.ok((await hazel.storage.from("videos").createSignedUrl(video.file_path, 30)).error, "video stops");
+    assert.ok((await hazel.storage.from("library").createSignedUrl(sheet.file_path, 30)).error, "worksheet stops");
+    assert.deepEqual((await hazel.from("assignments").select("id")).data, []);
+    assert.deepEqual((await hazel.from("messages").select("id")).data, []);
+  } finally {
+    await tutor.from("students").update({ status: "current", left_at: null }).eq("id", rowan.id);
+  }
+  assert.ok((await hazel.storage.from("videos").createSignedUrl(video.file_path, 30)).data?.signedUrl, "and comes back if they return");
+});

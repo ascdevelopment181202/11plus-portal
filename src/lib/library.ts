@@ -11,8 +11,13 @@ export type Folder = { id: string; name: string };
 export type LibraryItem = {
   id: string;
   kind: ResourceKind;
-  /** For a video, how long it runs. */
+  /** For a video, how long it plays for: up to the end of the sound when silence is trimmed. */
   durationSeconds: number | null;
+  /** The player stops here (seconds) when the end of the video is silent and trimming is on. */
+  playUntil: number | null;
+  /** How many seconds of silence were found at the end, whether or not trimming is on. */
+  silentSeconds: number | null;
+  trimSilence: boolean;
   title: string;
   folderId: string | null;
   folderName: string | null;
@@ -25,11 +30,13 @@ export type LibraryItem = {
   givenTo: number;
 };
 
-const ITEM_COLUMNS = "id, kind, duration_seconds, title, folder_id, topic, year_group, file_name, size_bytes, created_at, library_folders(name), assignments(student_id)";
+const ITEM_COLUMNS = "id, kind, duration_seconds, silence_from_seconds, trim_silence, title, folder_id, topic, year_group, file_name, size_bytes, created_at, library_folders(name), assignments(student_id)";
 type ItemRow = {
   id: string;
   kind: ResourceKind;
   duration_seconds: number | null;
+  silence_from_seconds: number | string | null;
+  trim_silence: boolean;
   title: string;
   folder_id: string | null;
   topic: string | null;
@@ -40,10 +47,24 @@ type ItemRow = {
   library_folders: One<{ name: string }>;
   assignments: { student_id: string }[];
 };
+type Timing = { duration_seconds: number | null; silence_from_seconds: number | string | null; trim_silence: boolean };
+
+/** Works out how long a video plays for, given where the silence at its end starts. */
+function playback(row: Timing): { durationSeconds: number | null; playUntil: number | null; silentSeconds: number | null } {
+  const from = row.silence_from_seconds === null ? null : Number(row.silence_from_seconds);
+  const playUntil = from && row.trim_silence ? from : null;
+  return {
+    durationSeconds: playUntil ? Math.max(1, Math.round(playUntil)) : row.duration_seconds,
+    playUntil,
+    silentSeconds: from && row.duration_seconds ? Math.max(0, Math.round(row.duration_seconds - from)) : null,
+  };
+}
+
 const toItem = (row: ItemRow): LibraryItem => ({
   id: row.id,
   kind: row.kind,
-  durationSeconds: row.duration_seconds,
+  ...playback(row),
+  trimSilence: row.trim_silence,
   title: row.title,
   folderId: row.folder_id,
   folderName: one(row.library_folders)?.name ?? null,
@@ -123,12 +144,12 @@ type AssignmentRow = {
   occurrence: number;
   occurrences: number;
   repeat_days: number | null;
-  library_items: One<{ title: string; kind: ResourceKind; duration_seconds: number | null; file_name: string; size_bytes: number }>;
+  library_items: One<{ title: string; kind: ResourceKind; file_name: string; size_bytes: number } & Timing>;
   students: One<{ full_name: string }>;
   assignment_opens: { user_id: string; opened_at: string }[];
 };
 const ASSIGNMENT_COLUMNS =
-  "id, batch_id, item_id, student_id, note, due_on, assigned_at, available_on, occurrence, occurrences, repeat_days, library_items(title, kind, duration_seconds, file_name, size_bytes), students(full_name), assignment_opens(user_id, opened_at)";
+  "id, batch_id, item_id, student_id, note, due_on, assigned_at, available_on, occurrence, occurrences, repeat_days, library_items(title, kind, duration_seconds, silence_from_seconds, trim_silence, file_name, size_bytes), students(full_name), assignment_opens(user_id, opened_at)";
 
 async function namesOf(supabase: Awaited<ReturnType<typeof createClient>>, rows: AssignmentRow[]): Promise<Map<string, string>> {
   const ids = [...new Set(rows.flatMap((row) => row.assignment_opens.map((open) => open.user_id)))];
@@ -260,7 +281,7 @@ export async function listWorkForFamily(userId: string): Promise<FamilyWork[]> {
       return {
         assignmentId: row.id,
         kind: item.kind,
-        durationSeconds: item.duration_seconds,
+        durationSeconds: playback(item).durationSeconds,
         studentId: row.student_id,
         title: item.title,
         fileName: item.file_name,

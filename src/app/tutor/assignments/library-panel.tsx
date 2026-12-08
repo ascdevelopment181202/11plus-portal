@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useActionState, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
 import { ExternalLink, FileText, FolderOpen, Pencil, Play, PlayCircle, Search, Send, UploadCloud, X } from "lucide-react";
 import { ConfirmButton } from "@/components/confirm-button";
+import { ProtectedPlayer } from "@/components/protected-player";
 import { acceptedExtensions, durationLabel, KINDS, mimeFor, sizeLabel, titleFromFileName, typeLabel, type ResourceKind } from "@/lib/files";
 import type { Folder, LibraryItem } from "@/lib/library";
 import { deleteItem, finishUploads, startUploads, updateItem, type ActionResult } from "./actions";
@@ -91,7 +92,9 @@ export function LibraryPanel({ kind, items, folders }: { kind: ResourceKind; ite
                     <span className="min-w-0">
                       <span className="block font-bold break-words">{item.title}</span>
                       <span className="block text-[0.88rem] text-ink-soft">
-                        {[item.folderName, item.topic, item.yearGroup, video && item.durationSeconds ? durationLabel(item.durationSeconds) : typeLabel(item.fileName), sizeLabel(item.sizeBytes)].filter(Boolean).join(" · ")}
+                        {[item.folderName, item.topic, item.yearGroup, video && item.durationSeconds ? durationLabel(item.durationSeconds) : typeLabel(item.fileName), sizeLabel(item.sizeBytes), item.playUntil ? "silence trimmed" : null]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </span>
                       {item.givenTo > 0 ? (
                         <Link href={`${base}/item/${item.id}`} className="block text-[0.85rem] font-semibold text-pen-dark underline decoration-pen/30 underline-offset-2 hover:decoration-pen">
@@ -160,7 +163,43 @@ function FolderChip({ label, count, active, onClick }: { label: string; count: n
   );
 }
 
-type Waiting = { key: string; file: File; title: string; problem?: string; sent: number; done?: boolean; duration?: number };
+type Waiting = { key: string; file: File; title: string; problem?: string; sent: number; done?: boolean; duration?: number; silenceFrom?: number };
+
+/**
+ * Finds where the sound ends in a video, in the browser, before it is uploaded. Returns the
+ * second at which trailing silence starts (with half a second of breathing room), or null if
+ * the video does not end in at least a second and a half of silence.
+ */
+async function findTrailingSilence(file: File): Promise<number | null> {
+  type AudioWindow = Window & { webkitAudioContext?: typeof AudioContext };
+  const Context = window.AudioContext ?? (window as AudioWindow).webkitAudioContext;
+  if (!Context) return null;
+  const context = new Context();
+  try {
+    const audio = await context.decodeAudioData(await file.arrayBuffer());
+    const step = Math.floor(audio.sampleRate / 20); // 50 ms windows
+    const channels = Array.from({ length: audio.numberOfChannels }, (_, index) => audio.getChannelData(index));
+    let lastLoud = -1;
+    for (let start = audio.length - step; start >= 0 && lastLoud < 0; start -= step) {
+      for (const samples of channels) {
+        let sum = 0;
+        for (let index = start; index < start + step; index += 1) sum += samples[index] * samples[index];
+        // Quieter than about -46 dB counts as silence: room hiss, not speech.
+        if (Math.sqrt(sum / step) > 0.005) {
+          lastLoud = start + step;
+          break;
+        }
+      }
+    }
+    if (lastLoud < 0) return null; // silent all the way through: leave it alone
+    const soundEnds = lastLoud / audio.sampleRate;
+    return audio.duration - soundEnds >= 1.5 ? Math.round((soundEnds + 0.5) * 100) / 100 : null;
+  } catch {
+    return null; // no sound track, or a format the browser cannot read
+  } finally {
+    void context.close();
+  }
+}
 
 /** How long a video file runs, read in the browser before it is uploaded. Null if the browser cannot tell. */
 function readDuration(file: File): Promise<number | null> {
@@ -220,7 +259,9 @@ function Uploader({ kind, folders }: { kind: ResourceKind; folders: Folder[] }) 
     setWaiting((current) => [...current.filter((entry) => !entry.done), ...next].slice(0, 50));
     if (video) {
       for (const entry of next) {
-        if (!entry.problem) void readDuration(entry.file).then((duration) => duration && patch(entry.key, { duration }));
+        if (entry.problem) continue;
+        void readDuration(entry.file).then((duration) => duration && patch(entry.key, { duration }));
+        void findTrailingSilence(entry.file).then((silenceFrom) => silenceFrom && patch(entry.key, { silenceFrom }));
       }
     }
   }
@@ -237,7 +278,7 @@ function Uploader({ kind, folders }: { kind: ResourceKind; folders: Folder[] }) 
     setBusy(true);
     setResult({});
     const targets = await startUploads(ready.map((entry) => ({ name: entry.file.name, size: entry.file.size })), kind);
-    const arrived: { path: string; name: string; title: string; key: string; durationSeconds: number | null }[] = [];
+    const arrived: { path: string; name: string; title: string; key: string; durationSeconds: number | null; silenceFrom: number | null }[] = [];
     // Two at a time: quick, without swamping a home connection.
     const queue = ready.map((entry, index) => ({ entry, target: targets[index] }));
     const worker = async () => {
@@ -248,7 +289,7 @@ function Uploader({ kind, folders }: { kind: ResourceKind; folders: Folder[] }) 
           continue;
         }
         const ok = await sendFile(target.url, entry.file, target.mime, (fraction) => patch(entry.key, { sent: fraction }));
-        if (ok) arrived.push({ path: target.path, name: entry.file.name, title: entry.title, key: entry.key, durationSeconds: entry.duration ?? null });
+        if (ok) arrived.push({ path: target.path, name: entry.file.name, title: entry.title, key: entry.key, durationSeconds: entry.duration ?? null, silenceFrom: entry.silenceFrom ?? null });
         else patch(entry.key, { problem: "This file did not upload. Check your connection and try again.", sent: 0 });
       }
     };
@@ -312,6 +353,11 @@ function Uploader({ kind, folders }: { kind: ResourceKind; folders: Folder[] }) 
                     <X aria-hidden="true" className="size-5" />
                   </button>
                 </div>
+                {entry.silenceFrom && entry.duration && !entry.problem ? (
+                  <p className="mt-1 px-1 text-[0.86rem] font-semibold text-pen-dark">
+                    The last {Math.round(entry.duration - entry.silenceFrom)} s are silent, so the video will stop when the sound ends.
+                  </p>
+                ) : null}
                 {entry.problem ? (
                   <p role="alert" className="mt-2 px-1 text-[0.9rem] font-semibold text-alert">{entry.problem}</p>
                 ) : busy || entry.sent > 0 ? (
@@ -392,6 +438,7 @@ function EditDialog({ item, folders, onClose }: { item: LibraryItem; folders: Fo
       </p>
       <form action={action} className="mt-4 grid gap-4">
         <input type="hidden" name="id" value={item.id} />
+        {item.silentSeconds ? <input type="hidden" name="hasSilence" value="1" /> : null}
         <div>
           <label htmlFor="edit-title" className="mb-1.5 block font-semibold">Title</label>
           <input id="edit-title" name="title" required maxLength={160} defaultValue={item.title} className="field w-full" />
@@ -420,6 +467,15 @@ function EditDialog({ item, folders, onClose }: { item: LibraryItem; folders: Fo
             </select>
           </div>
         </div>
+        {item.silentSeconds ? (
+          <label className="flex cursor-pointer items-start gap-3 rounded-(--radius-control) border border-hairline bg-white/70 px-4 py-3 has-checked:border-pen has-checked:bg-pen-tint">
+            <input type="checkbox" name="trimSilence" defaultChecked={item.trimSilence} className="mt-0.5 size-5 accent-(--color-pen)" />
+            <span>
+              <span className="block font-semibold">Stop when the sound ends</span>
+              <span className="block text-[0.9rem] text-ink-soft">The last {item.silentSeconds} s of this video are silent. Untick to play it to the very end.</span>
+            </span>
+          </label>
+        ) : null}
         {state.error ? (
           <p role="alert" className="rounded-(--radius-control) border border-alert/25 bg-alert-tint px-4 py-3 text-[0.95rem] text-alert">{state.error}</p>
         ) : null}
@@ -459,7 +515,10 @@ function PlayerDialog({ item, onClose }: { item: LibraryItem; onClose: () => voi
           <X aria-hidden="true" className="size-5" />
         </button>
       </div>
-      <video src={`/files/${item.id}?from=library`} controls autoPlay playsInline controlsList="nodownload" className="aspect-video w-full rounded-(--radius-card) bg-black" />
+      <ProtectedPlayer src={`/files/${item.id}?from=library`} title={item.title} playUntil={item.playUntil} autoPlay />
+      {item.playUntil && item.silentSeconds ? (
+        <p className="mt-2 px-1 text-[0.9rem] text-ink-soft">Stops when the sound ends. The last {item.silentSeconds} s of silence are skipped.</p>
+      ) : null}
     </dialog>
   );
 }

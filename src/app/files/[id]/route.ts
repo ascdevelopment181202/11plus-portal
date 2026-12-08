@@ -5,8 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 
 /**
  * Opens a library file: a worksheet or a video. There are no public file addresses: every
- * request is checked here and by the database rules, then handed a private link that
- * stops working shortly afterwards.
+ * request is checked here and by the database rules. A worksheet is then handed a private
+ * link that lasts one minute. A video is never handed a link at all (see below).
  *
  *   /files/<assignment id>            a family (or the tutor) opening work that was given out
  *   /files/<library item id>?from=library   the tutor opening something in the library
@@ -32,19 +32,43 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const item = data?.library_items as unknown as StoredFile | StoredFile[] | null;
     file = Array.isArray(item) ? (item[0] ?? null) : (item ?? null);
     // Record that the family has opened it. The tutor looking does not count.
-    if (file && user.role !== "tutor") {
+    // (For a video, only the first piece counts, so playing it through is one record, not hundreds.)
+    const firstPiece = !request.headers.get("range") || /^bytes=0-/.test(request.headers.get("range") ?? "");
+    if (file && user.role !== "tutor" && firstPiece) {
       await supabase.from("assignment_opens").upsert({ assignment_id: id }, { onConflict: "assignment_id,user_id", ignoreDuplicates: true });
     }
   }
   if (!file) return notFound();
 
-  // Worksheets can be saved; videos are for watching in the portal and are never offered as a download.
-  // A video's link has to last long enough to play it through, so it gets 20 minutes, a worksheet one.
-  const video = file.kind === "video";
-  const download = !video && request.nextUrl.searchParams.get("download") === "1";
-  const { data: link, error } = await supabase.storage
-    .from(KINDS[file.kind].bucket)
-    .createSignedUrl(file.file_path, video ? 20 * 60 : 60, download ? { download: file.file_name } : undefined);
+  const bucket = supabase.storage.from(KINDS[file.kind].bucket);
+
+  if (file.kind === "video") {
+    // A video is never handed over as a link. The portal fetches it from private storage and
+    // passes the picture through, piece by piece, checking who is asking every time. So there
+    // is no address a family could copy and send to someone else: this one only works while
+    // signed in as a person the video was given to.
+    const { data: link, error } = await bucket.createSignedUrl(file.file_path, 60);
+    if (error || !link) return notFound();
+    const range = request.headers.get("range");
+    const upstream = await fetch(link.signedUrl, { headers: range ? { range } : undefined, cache: "no-store" });
+    if (!upstream.ok || !upstream.body) return notFound();
+    const headers = new Headers({
+      "Content-Type": upstream.headers.get("content-type") ?? "video/mp4",
+      "Accept-Ranges": "bytes",
+      "Content-Disposition": "inline",
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    });
+    for (const name of ["content-length", "content-range"]) {
+      const value = upstream.headers.get(name);
+      if (value) headers.set(name, value);
+    }
+    return new Response(upstream.body, { status: upstream.status, headers });
+  }
+
+  // A worksheet is meant to be opened, printed and saved, so it gets a private link that lasts one minute.
+  const download = request.nextUrl.searchParams.get("download") === "1";
+  const { data: link, error } = await bucket.createSignedUrl(file.file_path, 60, download ? { download: file.file_name } : undefined);
   if (error || !link) return notFound();
   return NextResponse.redirect(link.signedUrl, { status: 307, headers: { "Cache-Control": "no-store" } });
 }
