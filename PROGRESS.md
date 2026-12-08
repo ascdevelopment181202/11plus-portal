@@ -1,5 +1,84 @@
 # Progress log (newest first)
 
+## 8 Dec 2026: Days 8 and 9 together (catch-up). DONE. Back on the original dates.
+
+Ayush asked for two days in one run to recover the day lost on 6 Dec. Day 10 is Wed 9 Dec, as in the
+original plan, and the build finishes Sun 13 Dec.
+
+### Day 8: video protection and silence trimming
+
+Built
+- No link to pass on. A video is no longer handed to the browser as a storage link. /files/<id>
+  fetches it from private storage and passes it through piece by piece (range requests), checking the
+  signed-in person and the database rules on every piece. The only address a family ever sees is the
+  portal's own, which works only while signed in as someone the video was given to.
+- The portal's own player (src/components/protected-player.tsx): its own play, seek, sound and full
+  screen controls, so the browser's controls and their download or save options are never shown.
+  Right-click is off on the player. Picture-in-picture and casting are off.
+- The viewer's name and the date are shown over the picture and move every few seconds. Full screen
+  puts the whole player full screen, not just the picture, so the name stays on.
+- Silence at the end: when a video is added, the browser measures where the sound ends (before upload).
+  If the last 1.5 seconds or more are silent, the player stops when the sound ends, and the shorter
+  length is what is shown everywhere. The upload list says so, the library row says "silence trimmed",
+  and "Stop when the sound ends" can be unticked per video in Edit.
+- Leavers: confirmed by test that moving a student to ex-students stops their videos, worksheets,
+  assignments and messages at once, and that they come back if the student returns.
+
+Honest limits
+- The stored file is not cut; playback stops early. A determined person can still film the screen with
+  another device: the name on screen is the deterrent for that, and nothing can prevent it.
+- On an iPhone, Safari cannot put a whole player full screen, so the full screen button is not shown
+  there and the video plays in the page.
+- Passing video through the website uses the website's bandwidth. Fine for short videos; a video host
+  with signed playback replaces it when chosen (same /files route).
+
+### Day 9: mock tests, tutor side
+
+Built
+- Mock tests section: list of tests with Draft or Ready, number of questions, marks, minutes, and how
+  many students have it. "Write a new test" opens the editor.
+- Editor: title, time allowed, instructions; any number of questions of three kinds: multiple choice
+  (2 to 6 choices, tick the correct one), short answer (list of accepted answers; capitals and extra
+  spaces ignored), written answer (marked by her). Marks per question, explanation or marking notes
+  per question, move up or down, copy, remove. A running total of questions, marks and minutes.
+- A draft can be saved half-finished. "Save and mark as ready" is offered only when the test is
+  complete, and the screen lists exactly what is missing. A ready test cannot be saved incomplete.
+  Leaving with unsaved changes warns first.
+- Preview: "As the student sees it" (no answers) and "With answers" (correct choices, accepted answers,
+  marking notes).
+- Give to students: the same pick-and-choose list, an "open from" date, a "sit by" date and a note. A
+  test is sat once, so a student who already has it is left alone and she is told.
+- Under each test: who has it, since when, "Not started", and take back. Make a copy (a separate
+  draft). Delete (asks first).
+- Database: mock_tests, test_questions, test_answer_keys (answers kept in their own table),
+  test_assignments (migrations 20261208000002 and 000003 with a sample test and a sample draft).
+  Families can see that a test given to their child exists (title, minutes), and NOTHING inside it:
+  questions open only when a timed sitting starts and answers only after it is handed in (day 10).
+
+Not yet (day 10): the student sitting the test against the clock, automatic marking, her marking of
+written answers, results and review. Question pictures (needed for non-verbal reasoning) are also
+planned for day 10.
+
+Checks run
+- Type check, lint, production build: pass.
+- Security rules test: 23 of 23 pass. New: ex-student cut-off and return; families cannot read test
+  questions or answers by any route, cannot see drafts or tests not given to them, cannot write tests
+  or give themselves one.
+- Browser walkthrough at 1440x900 and 390x844: pass, no console errors. New on desktop: video with a
+  silent ending is detected (sound ends just after 8 s of 12), the player shows the shorter length and
+  stops there, own controls only, the viewer's name is on the picture, right-click blocked, a piece of
+  video comes from the portal's own address with no redirect, signed-out and other families refused;
+  write a test with all three question kinds, the not-ready checks, reorder, save, stored answers
+  checked, preview with and without answers, give to one then two students, the family sees the test
+  exists but no questions or answers, copy, delete.
+- Supabase security advisor: no database findings (same account-level note as before).
+- Screenshots reviewed at both sizes. Fixed while reviewing: the question type box filled the whole
+  row in the editor.
+
+Needed from Ayush: video hosting decision and account; sending service for email notices; repo to
+private; client access to the hosted link; leaked password setting.
+Needed from the client: how invoices should be numbered.
+
 ## 7 Dec 2026: Day 7, videos in the library. DONE (one day later than planned)
 
 No build ran on Sun 6 Dec. Day 7 was built on Mon 7 Dec, so every remaining day moves by one and the

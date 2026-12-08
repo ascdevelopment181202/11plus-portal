@@ -421,3 +421,43 @@ test("the moment a student is moved to ex-students, the family can no longer pla
   }
   assert.ok((await hazel.storage.from("videos").createSignedUrl(video.file_path, 30)).data?.signedUrl, "and comes back if they return");
 });
+
+// ---- Day 9: mock tests ----
+
+test("families cannot read test questions or answers, write tests, or give themselves a test", async () => {
+  const tutor = await signedIn("tutor@sample.example");
+  const { data: tests } = await tutor.from("mock_tests").select("id, title, status, test_questions(id)");
+  const maths = tests.find((t) => t.title === "Maths mock test 1");
+  const draft = tests.find((t) => t.title === "Verbal reasoning practice");
+  assert.ok(maths && draft, "the sample tests exist");
+  assert.equal(maths.test_questions.length, 6);
+
+  // The family the test was given to sees that it exists, and nothing inside it.
+  const jasper = await signedIn("jasper.birch@sample.example");
+  const { data: his } = await jasper.from("mock_tests").select("title, minutes");
+  assert.deepEqual(his, [{ title: "Maths mock test 1", minutes: 30 }]);
+  assert.deepEqual((await jasper.from("test_questions").select("id")).data, [], "no questions before a sitting starts");
+  assert.deepEqual((await jasper.from("test_answer_keys").select("question_id")).data, [], "no answers");
+  const { data: embedded } = await jasper.from("mock_tests").select("title, test_questions(prompt, test_answer_keys(correct_option))");
+  assert.deepEqual(embedded[0].test_questions, [], "not through the test either");
+
+  // A family it was not given to sees nothing at all, and nobody sees a draft.
+  const hazel = await signedIn("hazel.oakley@sample.example");
+  assert.deepEqual((await hazel.from("mock_tests").select("id")).data, []);
+  assert.deepEqual((await hazel.from("test_assignments").select("id")).data, []);
+  const { data: rowan } = await hazel.from("students").select("id").single();
+  assert.ok((await hazel.from("test_assignments").insert({ batch_id: crypto.randomUUID(), test_id: maths.id, student_id: rowan.id })).error, "cannot give herself the test");
+  assert.ok((await hazel.from("mock_tests").insert({ title: "Intruder" })).error);
+  assert.ok((await hazel.from("test_questions").insert({ test_id: maths.id, position: 9, kind: "written", prompt: "x" })).error);
+  await jasper.from("mock_tests").update({ minutes: 240 }).eq("id", maths.id);
+  await jasper.from("test_answer_keys").update({ correct_option: 0 }).neq("accepted", "{zzz}");
+  await jasper.from("test_assignments").delete().eq("test_id", maths.id);
+  const { data: after } = await tutor.from("mock_tests").select("minutes, test_assignments(id)").eq("id", maths.id).single();
+  assert.equal(after.minutes, 30);
+  assert.equal(after.test_assignments.length, 2);
+
+  const leaver = await signedIn("clementine.maple@sample.example");
+  assert.deepEqual((await leaver.from("mock_tests").select("id")).data, []);
+  const anon = client();
+  assert.deepEqual((await anon.from("test_questions").select("id")).data ?? [], []);
+});

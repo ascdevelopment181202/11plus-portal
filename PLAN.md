@@ -85,6 +85,9 @@ for the menu, cards and bars; deep ink text; one green for actions and the curre
   now. Until then each notice has "Open in email", which opens her own email with the address, subject
   and wording filled in, and "I have sent this" to record it. Parents' email addresses therefore matter
   for notices as well as sign-in.
+- 8 Dec: days 8 and 9 were both built on Tue 8 Dec at Ayush's instruction, to catch up. The build is back
+  on the ORIGINAL dates in the table above (day 10 = Wed 9 Dec ... day 14 = Sun 13 Dec). The note below
+  about everything moving by one day no longer applies.
 - 7 Dec: no build ran on Sun 6 Dec, so day 7 was built on Mon 7 Dec. Every remaining day moves by one:
   day 8 = Tue 8 Dec, 9 = Wed 9, 10 = Thu 10, 11 = Fri 11, 12 = Sat 12, 13 = Sun 13, 14 = Mon 14 Dec.
   The build-order table above still shows the original dates; the day numbers and contents are unchanged.

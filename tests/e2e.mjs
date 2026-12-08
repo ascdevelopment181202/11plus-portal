@@ -163,6 +163,24 @@ async function run(label, size) {
     await noOverflow(page, "videos");
     if (label === "desktop") await videoWalkthrough(browser, page, shot);
 
+    // Mock tests: writing them.
+    await page.goto(`${BASE}/tutor/mock-tests`);
+    await page.getByRole("heading", { name: "Maths mock test 1" }).waitFor();
+    await noOverflow(page, "mock tests");
+    {
+      const { data: sample } = await (await asTutor()).from("mock_tests").select("id").eq("title", "Maths mock test 1").single();
+      await page.goto(`${BASE}/tutor/mock-tests/${sample.id}`);
+      await page.getByRole("heading", { name: "Question 6" }).waitFor();
+      await page.waitForLoadState("networkidle");
+      await shot(page, "tutor-test-editor");
+      await noOverflow(page, "test editor");
+      await page.goto(`${BASE}/tutor/mock-tests/${sample.id}/preview?answers=1`);
+      await page.getByText("Accepted: 27").waitFor();
+      await shot(page, "tutor-test-preview");
+      await noOverflow(page, "test preview");
+    }
+    if (label === "desktop") await testWalkthrough(page, shot);
+
     // Ex-students live in their own list.
     await page.goto(`${BASE}/tutor/students`);
     await page.getByRole("link", { name: /Ex-students/ }).click();
@@ -671,6 +689,142 @@ async function videoWalkthrough(browser, page, shot) {
     assert.deepEqual(left, [], "the stored video is gone");
   } finally {
     await hazelCtx.close();
+    await tidy();
+  }
+}
+
+/**
+ * Mock tests as the tutor would write them: a new test with each kind of question, the checks
+ * before it can be given out, preview, give to students, copy and delete.
+ */
+async function testWalkthrough(page, shot) {
+  const supabase = await asTutor();
+  const tidy = () => supabase.from("mock_tests").delete().like("title", "English mock test%");
+  await tidy();
+  try {
+    await page.goto(`${BASE}/tutor/mock-tests`);
+    await page.getByRole("heading", { name: "Verbal reasoning practice" }).waitFor();
+    await page.getByText("Draft", { exact: true }).first().waitFor();
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Write a new test" }).click();
+    await page.waitForURL(/\/tutor\/mock-tests\/[0-9a-f-]{36}$/);
+    await page.waitForLoadState("networkidle");
+    const testId = page.url().split("/").pop();
+    assert.equal(await page.getByRole("link", { name: "Mock tests" }).first().getAttribute("aria-current"), "page");
+
+    await page.getByLabel("Title").fill("English mock test A");
+    await page.getByLabel("Time allowed (minutes)").fill("25");
+    await page.getByLabel("Instructions for the student (optional)").fill("Read each question carefully.");
+
+    // A multiple choice question. Until a correct choice is ticked, the test cannot be marked ready.
+    await page.getByRole("button", { name: "Multiple choice" }).click();
+    await page.getByLabel("The question").fill("Which word is a noun?");
+    for (const [letter, text] of [["A", "quickly"], ["B", "river"], ["C", "bright"], ["D", "sing"]]) await page.getByLabel(`Question 1, choice ${letter}`).fill(text);
+    await page.getByText("Question 1: tick which choice is correct.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Save and mark as ready" }).isDisabled(), true);
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await page.getByText("Saved as a draft.").waitFor();
+    await page.getByLabel("Choice B is correct").check();
+    await page.getByLabel("Marks for question 1").fill("2");
+
+    // A short answer question and a written one.
+    await page.getByRole("button", { name: "Short answer" }).click();
+    await page.getByLabel("The question").nth(1).fill("Write the plural of 'child'.");
+    await page.getByText("Question 2 needs at least one accepted answer.").waitFor();
+    await page.getByLabel("Answers you accept, one on each line").fill("children\nChildren ");
+    await page.getByRole("button", { name: "Written answer" }).click();
+    await page.getByLabel("The question").nth(2).fill("Describe the lighthouse keeper in two sentences.");
+    await page.getByLabel("Marks for question 3").fill("4");
+    await page.getByLabel("Marking notes").fill("2 marks for each accurate detail from the passage.");
+    await page.getByText("3 questions · 7 marks · 25 min").waitFor();
+
+    // Reorder: the written question moves up, then back.
+    await page.getByRole("button", { name: "Move question 3 up" }).click();
+    assert.equal(await page.getByLabel("The question").nth(1).inputValue(), "Describe the lighthouse keeper in two sentences.");
+    await page.getByRole("button", { name: "Move question 2 down" }).click();
+    assert.equal(await page.getByLabel("The question").nth(2).inputValue(), "Describe the lighthouse keeper in two sentences.");
+
+    await page.getByRole("button", { name: "Save and mark as ready" }).click();
+    await page.getByText("Saved. This test is ready to give out.").waitFor();
+    const { data: saved } = await supabase.from("mock_tests").select("title, minutes, status, test_questions(position, kind, prompt, options, marks, test_answer_keys(correct_option, accepted, mark_scheme))").eq("id", testId).single();
+    assert.equal(saved.status, "ready");
+    assert.equal(saved.minutes, 25);
+    const byPosition = saved.test_questions.sort((a, b) => a.position - b.position);
+    assert.deepEqual(byPosition.map((q) => [q.kind, q.marks]), [["choice", 2], ["short", 1], ["written", 4]]);
+    const key = (q) => (Array.isArray(q.test_answer_keys) ? q.test_answer_keys[0] : q.test_answer_keys);
+    assert.equal(key(byPosition[0]).correct_option, 1);
+    assert.deepEqual(key(byPosition[1]).accepted, ["children", "Children"]);
+    assert.equal(key(byPosition[2]).mark_scheme, "2 marks for each accurate detail from the passage.");
+
+    // Changing a ready test so that it is incomplete is refused, with the reason.
+    await page.getByLabel("Question 1, choice A").fill("");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.getByText("This test is not ready to give out yet.").waitFor();
+    await page.getByLabel("Question 1, choice A").fill("quickly");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.getByText("Saved. This test is ready to give out.").waitFor();
+
+    // Preview: the student's view shows no answers; the tutor's view does.
+    await page.getByRole("link", { name: "Preview" }).click();
+    await page.getByRole("heading", { name: "English mock test A", level: 1 }).waitFor();
+    await page.getByText("25:00").waitFor();
+    const studentView = await page.locator("article").innerText();
+    assert.ok(!studentView.includes("Accepted:") && !studentView.includes("accurate detail"), "the student view shows no answers");
+    await page.getByRole("link", { name: "With answers" }).click();
+    await page.getByText("Accepted: children or Children").waitFor();
+    await page.getByText(/Marking notes: 2 marks for each accurate detail/).waitFor();
+    await page.getByLabel("Correct answer").waitFor();
+
+    // Give it to one student, then to two: the one who has it is left alone.
+    await page.goto(`${BASE}/tutor/mock-tests/${testId}/assign`);
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Give to students" }).click();
+    await page.locator("form [role=alert]").waitFor();
+    await page.getByLabel(/Rowan Oakley/).check();
+    await page.getByLabel("Note for the family (optional)").fill("Sit this on Saturday morning.");
+    await shot(page, "tutor-test-assign");
+    await page.getByRole("button", { name: "Give to 1 student" }).click();
+    await page.getByText("Given to 1 student.").waitFor();
+    await page.getByText("Not started").waitFor();
+    await page.goto(`${BASE}/tutor/mock-tests/${testId}/assign`);
+    await page.waitForLoadState("networkidle");
+    await page.getByLabel(/Rowan Oakley/).check();
+    await page.getByLabel(/Ash Birch/).check();
+    await page.getByText(/Rowan Oakley already has this test/).waitFor();
+    await page.getByRole("button", { name: "Give to 1 student" }).click();
+    await page.getByText("Given to 1 student. 1 already had it and was left as is.").waitFor();
+    const { data: given } = await supabase.from("test_assignments").select("id").eq("test_id", testId);
+    assert.equal(given.length, 2);
+    await page.getByRole("button", { name: "Take the test back from Ash Birch" }).click();
+    await page.getByRole("button", { name: "Take the test back from Ash Birch" }).waitFor({ state: "detached" });
+
+    // The family it was given to can see it exists, but not a single question or answer.
+    const hazel = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false } });
+    await hazel.auth.signInWithPassword({ email: "hazel.oakley@sample.example", password: env.DEMO_PASSWORD });
+    assert.deepEqual((await hazel.from("mock_tests").select("title")).data, [{ title: "English mock test A" }]);
+    assert.deepEqual((await hazel.from("test_questions").select("id")).data, []);
+    assert.deepEqual((await hazel.from("test_answer_keys").select("question_id")).data, []);
+
+    // A copy is a separate draft. Deleting the original leaves the copy.
+    await page.goto(`${BASE}/tutor/mock-tests`);
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Make a copy of English mock test A" }).click();
+    await page.waitForURL((url) => /\/tutor\/mock-tests\/[0-9a-f-]{36}$/.test(url.pathname) && !url.pathname.endsWith(testId));
+    await page.waitForLoadState("networkidle");
+    assert.equal(await page.getByLabel("Title").inputValue(), "English mock test A (copy)");
+    await page.getByText("Draft. Not visible to anyone else.").waitFor();
+    await page.getByRole("heading", { name: "Question 3" }).waitFor();
+    await page.goto(`${BASE}/tutor/mock-tests/${testId}`);
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Delete this test" }).click();
+    await page.getByRole("button", { name: "Yes, delete it" }).click();
+    await page.waitForURL(`${BASE}/tutor/mock-tests`);
+    await page.getByRole("heading", { name: "English mock test A (copy)" }).waitFor();
+    await shot(page, "tutor-tests");
+    const { data: remaining } = await supabase.from("mock_tests").select("title, test_questions(id)").like("title", "English mock test%");
+    assert.deepEqual(remaining.map((t) => [t.title, t.test_questions.length]), [["English mock test A (copy)", 3]]);
+    assert.deepEqual((await hazel.from("mock_tests").select("title")).data, [], "a deleted test is gone for the family too");
+  } finally {
     await tidy();
   }
 }
