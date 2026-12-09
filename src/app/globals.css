@@ -143,3 +143,28 @@ h1 { font-weight: 800; }
   -webkit-mask-image: linear-gradient(to bottom, #000 35%, transparent 96%);
   mask-image: linear-gradient(to bottom, #000 35%, transparent 96%);
 }
+
+/* Printing a test paper or an answer sheet: plain black on white, nothing but the sheet. */
+@media print {
+  body::before,
+  body::after {
+    display: none;
+  }
+  body {
+    background: #fff;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .sheet {
+    margin: 0 !important;
+    max-width: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+  .sheet-row {
+    break-inside: avoid;
+  }
+}

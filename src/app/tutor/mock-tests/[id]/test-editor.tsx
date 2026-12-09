@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, CheckCircle2, CircleDot, Copy, Eye, PenLine, Plus, 
 import { problemsWith, type Question, type QuestionKind, type TestStatus } from "@/lib/test-rules";
 import { saveTest, type ActionResult } from "../actions";
 
-type Draft = { id: string; title: string; instructions: string; minutes: number; status: TestStatus; questions: Question[] };
+type Draft = { id: string; title: string; instructions: string; minutes: number; status: TestStatus; allowOnScreen: boolean; questions: Question[] };
 
 const KIND_LABELS: Record<QuestionKind, string> = { choice: "Multiple choice", short: "Short answer", written: "Written answer" };
 const KIND_HELP: Record<QuestionKind, string> = {
@@ -32,6 +32,7 @@ export function TestEditor({ test, givenTo }: { test: Draft; givenTo: number }) 
   const [title, setTitle] = useState(test.title === "Untitled test" ? "" : test.title);
   const [instructions, setInstructions] = useState(test.instructions);
   const [minutes, setMinutes] = useState<number>(test.minutes);
+  const [allowOnScreen, setAllowOnScreen] = useState(test.allowOnScreen);
   const [questions, setQuestions] = useState<Question[]>(test.questions);
   const [status, setStatus] = useState<TestStatus>(test.status);
   const [dirty, setDirty] = useState(false);
@@ -73,7 +74,7 @@ export function TestEditor({ test, givenTo }: { test: Draft; givenTo: number }) 
 
   function save(ready: boolean) {
     startSaving(async () => {
-      const saved = await saveTest(test.id, { title, instructions, minutes, questions, ready });
+      const saved = await saveTest(test.id, { title, instructions, minutes, allowOnScreen, questions, ready });
       setResult(saved);
       if (!saved.error) {
         setDirty(false);
@@ -97,6 +98,20 @@ export function TestEditor({ test, givenTo }: { test: Draft; givenTo: number }) 
         </div>
         <label htmlFor="test-instructions" className="mt-4 mb-1.5 block font-semibold">Instructions for the student (optional)</label>
         <textarea id="test-instructions" rows={3} maxLength={2000} value={instructions} placeholder="For example: Answer every question. You may use rough paper. No calculators." onChange={(e) => { setInstructions(e.target.value); touch(); }} className="field h-auto! w-full py-3! leading-relaxed" />
+
+        <fieldset className="mt-4">
+          <legend className="mb-1.5 font-semibold">How students sit it</legend>
+          <p className="rounded-(--radius-control) bg-white/55 px-4 py-3 text-[0.97rem]">
+            <span className="font-semibold">On paper, always.</span> The family prints the test and an answer sheet, the student writes by hand, and the parent uploads a photo of the answer sheet for you to mark.
+          </p>
+          <label className="mt-2 flex cursor-pointer items-start gap-3 rounded-(--radius-control) border border-hairline bg-white/70 px-4 py-3 has-checked:border-pen has-checked:bg-pen-tint">
+            <input type="checkbox" checked={allowOnScreen} onChange={(e) => { setAllowOnScreen(e.target.checked); touch(); }} className="mt-0.5 size-5 shrink-0 accent-(--color-pen)" />
+            <span>
+              <span className="block font-semibold">Also allow sitting on screen</span>
+              <span className="block text-[0.9rem] text-ink-soft">The student can then choose paper or screen. On screen, the clock is enforced and multiple choice and short answers are marked automatically.</span>
+            </span>
+          </label>
+        </fieldset>
       </section>
 
       {questions.map((question, index) => (

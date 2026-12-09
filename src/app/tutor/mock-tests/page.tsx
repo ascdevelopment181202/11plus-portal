@@ -83,6 +83,11 @@ async function TestList() {
             <p className={`mt-0.5 text-[0.9rem] ${test.givenTo > 0 ? "font-semibold text-pen-dark" : "text-ink-soft"}`}>
               {test.givenTo > 0 ? `Given to ${test.givenTo} ${test.givenTo === 1 ? "student" : "students"}` : "Not given out yet"}
             </p>
+            {test.toMark > 0 ? (
+              <Link href={`/tutor/mock-tests/${test.id}#given`} className="mt-1.5 inline-flex h-9 items-center rounded-full bg-[#fff1b8] px-3.5 text-[0.88rem] font-bold hover:bg-[#ffe78a]">
+                {test.toMark} handed in, to mark
+              </Link>
+            ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {test.status === "ready" ? (

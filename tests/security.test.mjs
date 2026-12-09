@@ -461,3 +461,119 @@ test("families cannot read test questions or answers, write tests, or give thems
   const anon = client();
   assert.deepEqual((await anon.from("test_questions").select("id")).data ?? [], []);
 });
+
+// ---- Day 10: sitting, marking and results ----
+
+/** A small finished test given to Rowan, made by the tutor for one test and removed afterwards. */
+async function temporaryTest(tutor, { allowOnScreen }) {
+  const { data: test } = await tutor.from("mock_tests").insert({ title: `Security check ${crypto.randomUUID().slice(0, 8)}`, minutes: 10, status: "ready", allow_on_screen: allowOnScreen }).select("id").single();
+  const ids = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  await tutor.from("test_questions").insert([
+    { id: ids[0], test_id: test.id, position: 1, kind: "choice", prompt: "2 + 2?", options: ["3", "4", "5"], marks: 1 },
+    { id: ids[1], test_id: test.id, position: 2, kind: "short", prompt: "Capital of France?", options: [], marks: 2 },
+    { id: ids[2], test_id: test.id, position: 3, kind: "written", prompt: "Explain.", options: [], marks: 3 },
+  ]);
+  const keys = await tutor.from("test_answer_keys").insert([
+    { question_id: ids[0], correct_option: 1, accepted: [], mark_scheme: null },
+    { question_id: ids[1], correct_option: null, accepted: ["Paris"], mark_scheme: null },
+    { question_id: ids[2], correct_option: null, accepted: [], mark_scheme: "Secret marking notes" },
+  ]);
+  assert.equal(keys.error, null);
+  const { data: rowan } = await tutor.from("students").select("id").eq("full_name", "Rowan Oakley").single();
+  const { data: assignment } = await tutor.from("test_assignments").insert({ batch_id: crypto.randomUUID(), test_id: test.id, student_id: rowan.id }).select("id").single();
+  return { testId: test.id, questionIds: ids, studentId: rowan.id, assignmentId: assignment.id, remove: () => tutor.from("mock_tests").delete().eq("id", test.id) };
+}
+
+test("a paper sitting: questions appear on starting, answers only after marking, and photos stay private", async () => {
+  const tutor = await signedIn("tutor@sample.example");
+  const hazel = await signedIn("hazel.oakley@sample.example");
+  const jasper = await signedIn("jasper.birch@sample.example");
+  const t = await temporaryTest(tutor, { allowOnScreen: false });
+  const paths = [];
+  try {
+    const start = (who, mode, extra = {}) => who.from("test_attempts").insert({ assignment_id: t.assignmentId, test_id: t.testId, student_id: t.studentId, mode, minutes: 10, ...extra }).select("id").single();
+    assert.deepEqual((await hazel.from("test_questions").select("id").eq("test_id", t.testId)).data, [], "no questions before starting");
+    assert.ok((await jasper.from("test_attempts").insert({ assignment_id: t.assignmentId, test_id: t.testId, student_id: t.studentId, mode: "paper", minutes: 10 })).error, "another family cannot start it");
+    assert.ok((await start(hazel, "screen")).error, "on screen is refused unless the tutor allows it");
+    assert.ok((await start(hazel, "paper", { score: 6, out_of: 6, marked_at: new Date().toISOString() })).error, "cannot start it already marked");
+    assert.ok((await start(hazel, "paper", { minutes: 240 })).error, "cannot give themselves more time");
+    const { data: attempt, error } = await start(hazel, "paper");
+    assert.equal(error, null);
+
+    // Started: the questions are there. The answers are not.
+    assert.equal((await hazel.from("test_questions").select("id").eq("test_id", t.testId)).data.length, 3);
+    assert.deepEqual((await hazel.from("test_answer_keys").select("question_id").in("question_id", t.questionIds)).data, [], "no answers during the test");
+    assert.deepEqual((await jasper.from("test_questions").select("id").eq("test_id", t.testId)).data, [], "another family still sees no questions");
+
+    // Handing in needs a photo. Photos belong to this sitting only.
+    assert.ok((await hazel.rpc("hand_in_test", { p_attempt: attempt.id })).error, "nothing to hand in yet");
+    const path = `attempts/${attempt.id}/${crypto.randomUUID()}.png`;
+    paths.push(path);
+    assert.equal((await hazel.storage.from("test-uploads").upload(path, Buffer.from("fake image"), { contentType: "image/png" })).error, null);
+    assert.equal((await hazel.from("test_uploads").insert({ attempt_id: attempt.id, file_path: path, file_name: "sheet.png", mime_type: "image/png", size_bytes: 10 })).error, null);
+    assert.ok((await jasper.storage.from("test-uploads").upload(`attempts/${attempt.id}/${crypto.randomUUID()}.png`, Buffer.from("x"), { contentType: "image/png" })).error, "another family cannot add to it");
+    assert.ok((await jasper.storage.from("test-uploads").createSignedUrl(path, 30)).error, "or see the photo");
+    assert.deepEqual((await jasper.from("test_uploads").select("id").eq("attempt_id", attempt.id)).data, []);
+    assert.ok((await jasper.rpc("hand_in_test", { p_attempt: attempt.id })).error, "or hand it in");
+    assert.ok((await hazel.storage.from("test-uploads").upload(`attempts/${crypto.randomUUID()}/x.png`, Buffer.from("x"), { contentType: "image/png" })).error, "no uploads outside her own sitting");
+
+    assert.equal((await hazel.rpc("hand_in_test", { p_attempt: attempt.id })).error, null);
+    assert.ok((await hazel.storage.from("test-uploads").upload(`attempts/${attempt.id}/${crypto.randomUUID()}.png`, Buffer.from("x"), { contentType: "image/png" })).error, "no more photos after handing in");
+    await hazel.from("test_uploads").delete().eq("attempt_id", attempt.id);
+    await hazel.storage.from("test-uploads").remove([path]);
+    assert.equal((await tutor.from("test_uploads").select("id").eq("attempt_id", attempt.id)).data.length, 1, "and none removed");
+    assert.ok((await tutor.storage.from("test-uploads").createSignedUrl(path, 30)).data?.signedUrl, "the tutor can see the photo");
+
+    // A family cannot mark their own test or change the sitting.
+    assert.ok((await hazel.from("test_marks").insert({ attempt_id: attempt.id, question_id: t.questionIds[0], awarded: 1 })).error);
+    await hazel.from("test_attempts").update({ score: 6, out_of: 6, marked_at: new Date().toISOString() }).eq("id", attempt.id);
+    await hazel.from("test_attempts").delete().eq("id", attempt.id);
+    const { data: still } = await tutor.from("test_attempts").select("score, marked_at").eq("id", attempt.id).single();
+    assert.deepEqual(still, { score: null, marked_at: null });
+    assert.deepEqual((await hazel.from("test_answer_keys").select("question_id").in("question_id", t.questionIds)).data, [], "handed in but not marked: still no answers");
+
+    // The tutor marks and releases. Now, and only now, the family sees marks and answers.
+    await tutor.from("test_marks").insert(t.questionIds.map((id, index) => ({ attempt_id: attempt.id, question_id: id, awarded: index })));
+    assert.deepEqual((await hazel.from("test_marks").select("awarded").eq("attempt_id", attempt.id)).data, [], "marks are hidden until released");
+    await tutor.from("test_attempts").update({ marked_at: new Date().toISOString(), score: 3, out_of: 6 }).eq("id", attempt.id);
+    assert.equal((await hazel.from("test_marks").select("awarded").eq("attempt_id", attempt.id)).data.length, 3);
+    const { data: keys } = await hazel.from("test_answer_keys").select("mark_scheme").in("question_id", t.questionIds);
+    assert.ok(keys.some((k) => k.mark_scheme === "Secret marking notes"), "answers and notes are shown in review");
+    assert.deepEqual((await jasper.from("test_answer_keys").select("question_id").in("question_id", t.questionIds)).data, [], "but not to anyone else");
+  } finally {
+    await t.remove();
+    await tutor.storage.from("test-uploads").remove(paths);
+  }
+});
+
+test("an on-screen sitting: the clock is enforced by the database and marking is automatic", async () => {
+  const tutor = await signedIn("tutor@sample.example");
+  const hazel = await signedIn("hazel.oakley@sample.example");
+  const t = await temporaryTest(tutor, { allowOnScreen: true });
+  try {
+    const { data: attempt, error } = await hazel.from("test_attempts").insert({ assignment_id: t.assignmentId, test_id: t.testId, student_id: t.studentId, mode: "screen", minutes: 10 }).select("id").single();
+    assert.equal(error, null);
+    const answer = (questionId, value) => hazel.from("test_responses").upsert({ attempt_id: attempt.id, question_id: questionId, ...value }, { onConflict: "attempt_id,question_id" });
+    assert.equal((await answer(t.questionIds[0], { choice: 1 })).error, null);
+    assert.equal((await answer(t.questionIds[1], { answer: "  paris " })).error, null);
+    assert.ok((await answer(crypto.randomUUID(), { answer: "x" })).error, "only this test's questions");
+
+    // Time up (the tutor's login moves the start back two hours to simulate it): answers are refused.
+    await tutor.from("test_attempts").update({ started_at: new Date(Date.now() - 2 * 3600 * 1000).toISOString() }).eq("id", attempt.id);
+    assert.ok((await answer(t.questionIds[2], { answer: "late" })).error, "a new answer after time is refused");
+    await answer(t.questionIds[0], { choice: 0 });
+    const { data: kept } = await tutor.from("test_responses").select("choice").eq("attempt_id", attempt.id).eq("question_id", t.questionIds[0]).single();
+    assert.equal(kept.choice, 1, "and an existing answer cannot be changed");
+
+    assert.equal((await hazel.rpc("hand_in_test", { p_attempt: attempt.id })).error, null);
+    const { data: marks } = await tutor.from("test_marks").select("question_id, awarded, auto").eq("attempt_id", attempt.id);
+    const byQuestion = Object.fromEntries(marks.map((m) => [m.question_id, m]));
+    assert.deepEqual(byQuestion[t.questionIds[0]], { question_id: t.questionIds[0], awarded: 1, auto: true });
+    assert.equal(byQuestion[t.questionIds[1]].awarded, 2, "capitals and spaces are ignored");
+    assert.equal(byQuestion[t.questionIds[2]], undefined, "the written answer waits for the tutor");
+    assert.ok((await answer(t.questionIds[1], { answer: "London" })).error, "no changes after handing in");
+    assert.deepEqual((await hazel.from("test_marks").select("awarded").eq("attempt_id", attempt.id)).data, [], "automatic marks are hidden until released too");
+  } finally {
+    await t.remove();
+  }
+});

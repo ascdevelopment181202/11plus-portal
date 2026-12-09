@@ -85,6 +85,12 @@ for the menu, cards and bars; deep ink text; one green for actions and the curre
   now. Until then each notice has "Open in email", which opens her own email with the address, subject
   and wording filled in, and "I have sent this" to record it. Parents' email addresses therefore matter
   for notices as well as sign-in.
+- 9 Dec (her emails of 8 and 9 Dec): mock tests are PAPER FIRST. Exams are pen and paper and she does not
+  want children on computers unsupervised. Paper is the default; she can switch on on-screen sitting per
+  test, and families can still choose paper then. Parents will not type answers in: the child writes on
+  a printed answer sheet (not necessarily multiple choice) and the parent only uploads a photo. Part one
+  (built day 10): the photo comes to her to mark. Part two (after launch, to be scoped): automatic
+  reading of the photo, with parents and students able to correct misreads; longer answers go to her.
 - 8 Dec: days 8 and 9 were both built on Tue 8 Dec at Ayush's instruction, to catch up. The build is back
   on the ORIGINAL dates in the table above (day 10 = Wed 9 Dec ... day 14 = Sun 13 Dec). The note below
   about everything moving by one day no longer applies.

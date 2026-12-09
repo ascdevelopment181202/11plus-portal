@@ -5,7 +5,7 @@ import { CalendarClock, Clock, Send } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { BackLink } from "@/components/back-link";
 import { ConfirmButton } from "@/components/confirm-button";
-import { longDayName, shortDay } from "@/lib/dates";
+import { longDayName, shortDay, stampUK } from "@/lib/dates";
 import { getTest } from "@/lib/tests";
 import { deleteTest, takeBackTest } from "../actions";
 import { TestEditor } from "./test-editor";
@@ -22,7 +22,7 @@ export default async function TestPage({ params, searchParams }: { params: Promi
   return (
     <>
       <BackLink href="/tutor/mock-tests">Mock tests</BackLink>
-      <TestEditor key={test.id} test={{ id: test.id, title: test.title, instructions: test.instructions, minutes: test.minutes, status: test.status, questions: test.questions }} givenTo={test.given.length} />
+      <TestEditor key={test.id} test={{ id: test.id, title: test.title, instructions: test.instructions, minutes: test.minutes, status: test.status, allowOnScreen: test.allowOnScreen, questions: test.questions }} givenTo={test.given.length} />
 
       <section id="given" aria-labelledby="given-heading" className="glass mt-5 scroll-mt-6 rounded-(--radius-panel) p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -60,10 +60,20 @@ export default async function TestPage({ params, searchParams }: { params: Promi
                     {entry.dueOn ? `, to sit by ${longDayName(entry.dueOn)}` : ""}
                   </span>
                 </p>
-                <p className="flex items-center gap-2 text-[0.92rem] text-ink-soft">
-                  {entry.upcoming ? <CalendarClock aria-hidden="true" className="size-4 shrink-0" /> : <Clock aria-hidden="true" className="size-4 shrink-0" />}
-                  {entry.upcoming ? "Not visible to the family yet" : "Not started"}
-                </p>
+                {entry.status === "handed_in" && entry.attemptId ? (
+                  <Link href={`/tutor/mock-tests/attempt/${entry.attemptId}`} className="inline-flex h-10 items-center gap-2 rounded-full bg-pen px-4 text-[0.9rem] font-semibold text-white hover:bg-pen-dark" aria-label={`Mark ${entry.studentName}'s test`}>
+                    Handed in {entry.submittedAt ? stampUK(entry.submittedAt) : ""}: mark it
+                  </Link>
+                ) : entry.status === "marked" && entry.attemptId ? (
+                  <Link href={`/tutor/mock-tests/attempt/${entry.attemptId}`} className="inline-flex h-10 items-center gap-2 rounded-full border border-pen/30 bg-pen-tint px-4 text-[0.9rem] font-bold text-pen-dark hover:bg-white" aria-label={`See ${entry.studentName}'s marked test`}>
+                    {entry.score} out of {entry.outOf}
+                  </Link>
+                ) : (
+                  <p className="flex items-center gap-2 text-[0.92rem] text-ink-soft">
+                    {entry.upcoming ? <CalendarClock aria-hidden="true" className="size-4 shrink-0" /> : <Clock aria-hidden="true" className="size-4 shrink-0" />}
+                    {entry.upcoming ? "Not visible to the family yet" : entry.status === "in_progress" ? `Started ${entry.mode === "screen" ? "on screen" : "on paper"}, not handed in` : "Not started"}
+                  </p>
+                )}
                 <form action={takeBackTest}>
                   <input type="hidden" name="assignmentId" value={entry.assignmentId} />
                   <button type="submit" className="inline-flex h-9 items-center rounded-full px-3 text-[0.86rem] font-semibold text-ink-soft hover:text-alert" aria-label={`Take the test back from ${entry.studentName}`}>

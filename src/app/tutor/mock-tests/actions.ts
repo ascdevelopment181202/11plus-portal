@@ -23,7 +23,7 @@ export async function createTest(): Promise<void> {
   redirect(`/tutor/mock-tests/${data.id}`);
 }
 
-export type TestPayload = { title: string; instructions: string; minutes: number; questions: Question[]; ready: boolean };
+export type TestPayload = { title: string; instructions: string; minutes: number; allowOnScreen: boolean; questions: Question[]; ready: boolean };
 
 /** Tidies what the editor sends, so nothing odd reaches the database. */
 function cleanQuestions(input: unknown): Question[] | null {
@@ -76,7 +76,7 @@ export async function saveTest(id: string, payload: TestPayload): Promise<Action
 
   const { error: testError } = await supabase
     .from("mock_tests")
-    .update({ title, instructions: instructions || null, minutes, status: payload.ready ? "ready" : "draft", updated_at: new Date().toISOString() })
+    .update({ title, instructions: instructions || null, minutes, allow_on_screen: payload.allowOnScreen === true, status: payload.ready ? "ready" : "draft", updated_at: new Date().toISOString() })
     .eq("id", id);
   if (testError) return { error: "The test could not be saved. Please try again." };
 
@@ -191,4 +191,64 @@ export async function takeBackTest(formData: FormData): Promise<void> {
   const supabase = await createClient();
   await supabase.from("test_assignments").delete().eq("id", assignmentId);
   revalidatePath("/tutor/mock-tests");
+}
+
+export type MarkingPayload = { marks: { questionId: string; awarded: number | null; comment: string }[]; feedback: string; release: boolean };
+
+/**
+ * Saves the tutor's marking of one sitting. It can be saved part-way. Releasing the result
+ * needs a mark for every question; it then adds up the score and shows the family the result,
+ * the correct answers and the marking notes.
+ */
+export async function saveMarking(attemptId: string, payload: MarkingPayload): Promise<ActionResult> {
+  await requireRole("tutor");
+  if (!isId(attemptId) || !Array.isArray(payload.marks)) return { error: "That sitting could not be found." };
+  const supabase = await createClient();
+  const { data: attempt } = await supabase.from("test_attempts").select("id, test_id, submitted_at").eq("id", attemptId).maybeSingle();
+  if (!attempt) return { error: "That sitting could not be found." };
+  if (!attempt.submitted_at) return { error: "This test has not been handed in yet." };
+  const { data: questions } = await supabase.from("test_questions").select("id, marks").eq("test_id", attempt.test_id).order("position");
+  if (!questions?.length) return { error: "This test has no questions." };
+
+  const rows = [];
+  for (const [index, question] of questions.entries()) {
+    const given = payload.marks.find((mark) => mark.questionId === question.id);
+    if (!given || given.awarded === null || Number.isNaN(given.awarded)) continue;
+    if (!Number.isInteger(given.awarded) || given.awarded < 0 || given.awarded > question.marks) return { error: `Question ${index + 1}: the mark must be a whole number from 0 to ${question.marks}.` };
+    rows.push({ attempt_id: attemptId, question_id: question.id, awarded: given.awarded, auto: false, comment: String(given.comment ?? "").trim().slice(0, 1000) || null });
+  }
+  if (payload.release && rows.length < questions.length) return { error: `Give a mark for every question before releasing the result. ${questions.length - rows.length} still to mark.` };
+
+  if (rows.length > 0) {
+    const { error } = await supabase.from("test_marks").upsert(rows, { onConflict: "attempt_id,question_id" });
+    if (error) return { error: "The marks could not be saved. Please try again." };
+  }
+  const feedback = String(payload.feedback ?? "").trim().slice(0, 2000) || null;
+  const { error: attemptError } = await supabase
+    .from("test_attempts")
+    .update(
+      payload.release
+        ? { feedback, marked_at: new Date().toISOString(), score: rows.reduce((sum, row) => sum + row.awarded, 0), out_of: questions.reduce((sum, question) => sum + question.marks, 0) }
+        : { feedback, marked_at: null, score: null, out_of: null },
+    )
+    .eq("id", attemptId);
+  if (attemptError) return { error: "The marking could not be saved. Please try again." };
+
+  revalidatePath("/tutor/mock-tests");
+  return { notice: payload.release ? "Result released. The family can see it now." : "Marks saved. The family cannot see them yet." };
+}
+
+/** Lets a student sit a test again: removes the sitting, its answers, marks and photos. */
+export async function resetSitting(formData: FormData): Promise<void> {
+  await requireRole("tutor");
+  const attemptId = String(formData.get("attemptId") ?? "");
+  const testId = String(formData.get("testId") ?? "");
+  if (isId(attemptId)) {
+    const supabase = await createClient();
+    const { data: uploads } = await supabase.from("test_uploads").select("file_path").eq("attempt_id", attemptId);
+    await supabase.from("test_attempts").delete().eq("id", attemptId);
+    if (uploads?.length) await supabase.storage.from("test-uploads").remove(uploads.map((upload) => upload.file_path));
+  }
+  revalidatePath("/tutor/mock-tests");
+  redirect(isId(testId) ? `/tutor/mock-tests/${testId}#given` : "/tutor/mock-tests");
 }

@@ -180,6 +180,7 @@ async function run(label, size) {
       await noOverflow(page, "test preview");
     }
     if (label === "desktop") await testWalkthrough(page, shot);
+    if (label === "desktop") await sittingWalkthrough(browser, page, shot);
 
     // Ex-students live in their own list.
     await page.goto(`${BASE}/tutor/students`);
@@ -825,6 +826,189 @@ async function testWalkthrough(page, shot) {
     assert.deepEqual(remaining.map((t) => [t.title, t.test_questions.length]), [["English mock test A (copy)", 3]]);
     assert.deepEqual((await hazel.from("mock_tests").select("title")).data, [], "a deleted test is gone for the family too");
   } finally {
+    await tidy();
+  }
+}
+
+/**
+ * Sitting a mock test, start to finish. On paper first: the parent starts it, prints the paper
+ * and the answer sheet, uploads a photo of the sheet and hands it in; the tutor marks it from
+ * the photo and releases the result; the family sees the score and the answers. Then the same
+ * test on screen for a second child, once the tutor allows it, with paper still on offer.
+ */
+async function sittingWalkthrough(browser, page, shot) {
+  const supabase = await asTutor();
+  const { data: test } = await supabase.from("mock_tests").select("id, test_assignments(id, students(full_name))").eq("title", "Maths mock test 1").single();
+  const assignment = (name) => test.test_assignments.find((a) => a.students.full_name === name).id;
+  const tidy = async () => {
+    const { data: attempts } = await supabase.from("test_attempts").select("id, test_uploads(file_path)").eq("test_id", test.id);
+    const paths = (attempts ?? []).flatMap((a) => a.test_uploads.map((u) => u.file_path));
+    if (attempts?.length) await supabase.from("test_attempts").delete().in("id", attempts.map((a) => a.id));
+    if (paths.length) await supabase.storage.from("test-uploads").remove(paths);
+    await supabase.from("mock_tests").update({ allow_on_screen: false }).eq("id", test.id);
+  };
+  await tidy();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-GB" });
+  const wide = await browser.newContext({ viewport: { width: 900, height: 1100 }, locale: "en-GB" });
+  const family = await phone.newPage();
+  const problems = [];
+  family.on("pageerror", (e) => problems.push(e.message));
+  const fshot = async (name) => {
+    const height = await family.evaluate(() => document.documentElement.scrollHeight);
+    await family.setViewportSize({ width: 390, height: Math.max(844, height) });
+    await family.screenshot({ path: `tests/screens/phone-${name}.png` });
+    await family.setViewportSize({ width: 390, height: 844 });
+  };
+  try {
+    // ---- On paper ----
+    await signIn(family, "jasper.birch@sample.example");
+    await family.getByRole("heading", { name: "Willow's mock tests" }).waitFor();
+    await family.getByText("To do", { exact: true }).first().waitFor();
+    await fshot("family-tests-home");
+    await family.goto(`${BASE}/home/tests/${assignment("Willow Birch")}`);
+    await family.getByRole("heading", { name: "Before you start" }).waitFor();
+    await family.getByRole("button", { name: /Start on paper/ }).waitFor();
+    assert.equal(await family.getByRole("button", { name: /Start on screen/ }).count(), 0, "paper is the only way unless the tutor allows on screen");
+    assert.equal(await family.getByText("What is 7 x 8?").count(), 0, "no questions before starting");
+    await fshot("family-test-start");
+    await family.waitForLoadState("networkidle");
+    await family.getByRole("button", { name: /Start on paper/ }).click();
+    await family.getByRole("heading", { name: "Sitting it on paper" }).waitFor();
+    await family.getByText("Add at least one photo of the answer sheet first.").waitFor();
+    await fshot("family-test-paper-steps");
+
+    // The printable pages. The test paper has the questions and never the answers.
+    const print = await wide.newPage();
+    const cookies = await phone.cookies();
+    await wide.addCookies(cookies);
+    await print.goto(`${BASE}/home/tests/${assignment("Willow Birch")}/paper`);
+    await print.getByText("What is 7 x 8?").waitFor();
+    assert.equal(await print.getByText("Double and add 1 each time.").count(), 0, "no answers on the paper");
+    await print.screenshot({ path: "tests/screens/print-test-paper.png", fullPage: true });
+    await print.goto(`${BASE}/home/tests/${assignment("Willow Birch")}/answer-sheet`);
+    await print.getByRole("heading", { name: "Maths mock test 1" }).waitFor();
+    assert.equal(await print.locator("[data-answer-box]").count(), 6, "one box for each question");
+    await print.screenshot({ path: "tests/screens/print-answer-sheet.png", fullPage: true });
+    // A stand-in for the child's handwriting, so the photo the tutor marks from looks like one.
+    await print.evaluate(() => {
+      const written = ["B", "D", "27", "45", "C", "0.5 is the same as 0.50, and 50 hundredths\nis more than 45 hundredths, so 0.5 is bigger."];
+      document.querySelectorAll("[data-answer-box]").forEach((box, index) => {
+        box.style.cssText += ";display:flex;align-items:center;padding:6px 18px;white-space:pre-line;color:#1c2f8f;font:italic 600 26px 'Comic Sans MS','Segoe Print',cursive;transform:rotate(-0.4deg)";
+        if (index === 5) box.style.cssText += ";align-items:flex-start;font-size:21px;line-height:1.5";
+        box.textContent = written[index];
+      });
+    });
+    const sheetPhoto = await print.locator("article.sheet").screenshot({ type: "jpeg", quality: 82 });
+    await print.close();
+
+    // Upload the photo and hand in. A file that is not a picture is refused with a plain reason.
+    await family.getByLabel("Choose photos of the answer sheet").setInputFiles([{ name: "notes.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: Buffer.from("x") }]);
+    await family.locator("[role=alert]").filter({ hasText: "notes.docx" }).waitFor();
+    await family.getByLabel("Choose photos of the answer sheet").setInputFiles([{ name: "IMG_2041.jpg", mimeType: "image/jpeg", buffer: sheetPhoto }]);
+    await family.getByRole("link", { name: /Page 1/ }).waitFor();
+    await family.getByRole("button", { name: "Hand in 1 page" }).waitFor();
+    await fshot("family-test-photo-added");
+    await family.getByRole("button", { name: "Hand in 1 page" }).click();
+    await family.getByRole("button", { name: "Yes, hand it in" }).click();
+    await family.getByRole("heading", { name: "Handed in" }).waitFor();
+    assert.equal(await family.getByRole("button", { name: /Remove page/ }).count(), 0, "nothing can be changed after handing in");
+    await fshot("family-test-handed-in");
+
+    // ---- The tutor marks it from the photo ----
+    await page.goto(`${BASE}/tutor/mock-tests`);
+    await page.getByText("1 handed in, to mark").waitFor();
+    await shot(page, "tutor-tests-to-mark");
+    await page.goto(`${BASE}/tutor/mock-tests/${test.id}`);
+    await page.getByRole("link", { name: "Mark Willow Birch's test" }).click();
+    await page.waitForURL(/\/tutor\/mock-tests\/attempt\//);
+    await page.getByRole("heading", { name: "Willow Birch" }).waitFor();
+    await page.getByRole("img", { name: "Answer sheet, page 1" }).waitFor();
+    assert.ok(await page.getByRole("img", { name: "Answer sheet, page 1" }).evaluate((img) => new Promise((resolve) => { const ok = () => resolve(img.naturalWidth > 200); if (img.complete) ok(); else { img.onload = ok; img.onerror = () => resolve(false); } })), "the photo shows");
+    await page.waitForLoadState("networkidle");
+    const release = page.getByRole("button", { name: "Release the result" });
+    assert.ok(await release.isDisabled(), "every question must be marked first");
+    const give = (question, marks) => page.getByRole("radiogroup", { name: new RegExp(`^Mark for question ${question},`) }).getByRole("radio", { name: String(marks), exact: true }).click();
+    await give(1, 1); await give(2, 1); await give(3, 2); await give(4, 0); await give(5, 2); await give(6, 2);
+    await page.getByLabel("Note for question 4").fill("So close. Double and add 1: 23 doubled is 46, plus 1 is 47.");
+    await page.getByLabel("Overall comment for the family (optional)").fill("A strong paper, Willow. Fractions and time are secure. We will look at sequences again on Saturday.");
+    await page.getByText("8 out of 11").waitFor();
+    await page.getByText("6 of 6 marked").waitFor();
+    await shot(page, "tutor-marking");
+    // Saved but not released: the family still sees nothing.
+    await page.getByRole("button", { name: "Save, do not release" }).click();
+    await page.getByText("Marks saved. The family cannot see them yet.").waitFor();
+    await family.reload();
+    await family.getByRole("heading", { name: "Handed in" }).waitFor();
+    assert.equal(await family.getByText("out of 11").count(), 0);
+    await release.click();
+    await page.getByText("Result released. The family can see it now.").waitFor();
+    await page.goto(`${BASE}/tutor/mock-tests/${test.id}`);
+    await page.getByRole("link", { name: "See Willow Birch's marked test" }).waitFor();
+    await shot(page, "tutor-test-given-marked");
+
+    // ---- The family sees the result ----
+    await family.reload();
+    await family.getByRole("heading", { name: "Willow's result" }).waitFor();
+    await family.getByText("A strong paper, Willow.").waitFor();
+    await family.getByText("Correct answer: 47").waitFor();
+    await family.getByText("So close. Double and add 1").waitFor();
+    await fshot("family-test-result");
+    await family.goto(`${BASE}/home`);
+    await family.getByText("8 out of 11").waitFor();
+
+    // ---- On screen, once the tutor allows it. Paper is still offered. ----
+    await page.goto(`${BASE}/tutor/mock-tests/${test.id}`);
+    await page.waitForLoadState("networkidle");
+    await page.getByLabel(/Also allow sitting on screen/).check();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.getByRole("button", { name: "Save changes" }).and(page.locator(":disabled")).waitFor();
+    await page.locator("fieldset", { hasText: "How students sit it" }).scrollIntoViewIfNeeded();
+    await shot(page, "tutor-test-on-screen-option");
+    await family.goto(`${BASE}/home/tests/${assignment("Ash Birch")}`);
+    await family.getByRole("button", { name: /Start on paper/ }).waitFor();
+    await family.getByRole("button", { name: /Start on screen instead/ }).waitFor();
+    await fshot("family-test-choice");
+    await family.waitForLoadState("networkidle");
+    await family.getByRole("button", { name: /Start on screen instead/ }).click();
+    await family.getByRole("timer").waitFor();
+    await family.waitForLoadState("networkidle");
+    assert.match(await family.getByRole("timer").innerText(), /(29:\d\d|30:00)/, "the clock runs from the full time");
+    await family.getByRole("radiogroup").nth(0).getByText("56").click();
+    await family.getByRole("radiogroup").nth(1).getByText("5/8").click();
+    await family.locator("input.field").nth(0).fill(" 27 ");
+    await family.locator("input.field").nth(1).fill("47");
+    await family.getByText("4 of 6 answered").waitFor();
+    await family.getByText("All answers saved").waitFor();
+    // Closing the page loses nothing: the answers and the clock are on the server.
+    await family.reload();
+    await family.getByText("4 of 6 answered").waitFor();
+    await family.waitForLoadState("networkidle");
+    await fshot("family-test-on-screen");
+    await family.getByRole("button", { name: "Hand in", exact: true }).click();
+    await family.getByText("2 questions have no answer.").waitFor();
+    await family.getByRole("button", { name: "Yes, hand it in" }).click();
+    await family.getByRole("heading", { name: "Handed in" }).waitFor();
+
+    await page.goto(`${BASE}/tutor/mock-tests/${test.id}`);
+    await page.getByRole("link", { name: "Mark Ash Birch's test" }).click();
+    await page.getByRole("heading", { name: "Ash Birch" }).waitFor();
+    await page.getByText("Their answer: B. 56").waitFor();
+    assert.equal(await page.getByText("Marked automatically", { exact: true }).count(), 5, "choice and short answers are marked on handing in");
+    await page.getByText("5 out of 11").waitFor();
+    await page.getByText("5 of 6 marked").waitFor();
+    await shot(page, "tutor-marking-on-screen");
+    await page.waitForLoadState("networkidle");
+
+    // Letting a student sit it again clears the sitting.
+    await page.getByRole("button", { name: "Let this student sit it again" }).click();
+    await page.getByRole("button", { name: "Yes, start afresh" }).click();
+    await page.waitForURL(new RegExp(`/tutor/mock-tests/${test.id}`));
+    await family.reload();
+    await family.getByRole("heading", { name: "Before you start" }).waitFor();
+    assert.deepEqual(problems, []);
+  } finally {
+    await phone.close();
+    await wide.close();
     await tidy();
   }
 }

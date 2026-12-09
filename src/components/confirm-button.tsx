@@ -15,14 +15,19 @@ export function ConfirmButton({
   label: string;
   question: string;
   confirmLabel: string;
-  tone?: "neutral" | "danger";
+  /** "primary" makes the first button the main green button, for the step that finishes something. */
+  tone?: "neutral" | "danger" | "primary";
 }) {
   const [asking, setAsking] = useState(false);
   const base = "inline-flex h-10 items-center rounded-full px-4 text-[0.9rem] font-semibold transition-colors";
 
   if (!asking) {
     return (
-      <button type="button" onClick={() => setAsking(true)} className={`${base} border border-hairline bg-white/60 text-ink-soft hover:bg-white hover:text-ink`}>
+      <button
+        type="button"
+        onClick={() => setAsking(true)}
+        className={tone === "primary" ? "inline-flex h-12 items-center rounded-(--radius-control) bg-pen px-6 font-semibold text-white hover:bg-pen-dark" : `${base} border border-hairline bg-white/60 text-ink-soft hover:bg-white hover:text-ink`}
+      >
         {label}
       </button>
     );

@@ -11,11 +11,13 @@ import { hourLabel, longDayName, todayInUK } from "@/lib/dates";
 import { listWorkForFamily, type FamilyWork } from "@/lib/library";
 import { listMessagesForFamily } from "@/lib/messages";
 import { listUpcomingLessons, type Lesson } from "@/lib/schedule";
+import { listTestsForFamily } from "@/lib/sittings";
 import { listCurrentStudents } from "@/lib/students";
 import { Avatar } from "@/components/avatar";
 import { Brand } from "@/components/brand";
 import { SignOutButton } from "@/components/sign-out-button";
 import { MessageList } from "./message-list";
+import { TestList } from "./test-list";
 import { VideoList } from "./video-list";
 import { WorkList } from "./work-list";
 
@@ -40,11 +42,12 @@ export default function FamilyHomePage() {
 
 async function FamilyHome() {
   const user = await requireRole("parent", "student");
-  const [children, upcoming, messages, work] = await Promise.all([
+  const [children, upcoming, messages, work, tests] = await Promise.all([
     listCurrentStudents(),
     listUpcomingLessons(todayInUK()),
     listMessagesForFamily(user.id),
     listWorkForFamily(user.id),
+    listTestsForFamily(),
   ]);
   const firstName = user.fullName.split(" ")[0];
 
@@ -136,6 +139,18 @@ async function FamilyHome() {
                       : `${child.fullName.split(" ")[0]}'s worksheets`}
                   </h3>
                   <WorkList work={theirs} />
+                </div>
+              ) : null}
+              {tests.some((test) => test.studentId === child.id) ? (
+                <div className="px-2 pb-2">
+                  <h3 className="px-2 pt-2 pb-2 text-[1.1rem]">
+                    {isChild
+                      ? "Your mock tests"
+                      : `${child.fullName.split(" ")[0]}'s mock tests`}
+                  </h3>
+                  <TestList
+                    tests={tests.filter((test) => test.studentId === child.id)}
+                  />
                 </div>
               ) : null}
               {videos.length > 0 ? (

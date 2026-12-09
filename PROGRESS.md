@@ -1,5 +1,62 @@
 # Progress log (newest first)
 
+## 9 Dec 2026: Day 10, sitting mock tests, marking and results. DONE. Paper first.
+
+Changed from the original plan at the client's direction (8 and 9 Dec): the real exams are pen and
+paper and she does not want ten year olds on a computer unsupervised. So paper is the default way to
+sit a mock test. On-screen sitting is a per-test option she can switch on, and even then the family
+can still choose paper.
+
+Built
+- Family home: "<child>'s mock tests" with To do, Started, Handed in, Marked, and the score once released.
+- Test page (/home/tests/<assignment>): "Start on paper" always; "Start on screen instead" only when the
+  tutor has ticked "Also allow sitting on screen" on that test. The questions open only on starting.
+- On paper: four steps. Print the test paper and the answer sheet (both printable pages, the sheet has
+  one numbered box per answer and the child's name already on it), the child writes answers by hand,
+  the parent uploads a photo of each page (JPG, PNG, HEIC, WebP or PDF, 15 MB each, straight to private
+  storage), then hands in. Parents never type answers. Nothing can be changed after handing in.
+- On screen (when allowed): the clock is the server's, starts on pressing start, cannot be paused, and
+  survives closing the page. Every answer saves as it is given. Hands itself in when time is up.
+  Multiple choice and short answers are marked automatically on handing in; written answers wait for her.
+- Marking (/tutor/mock-tests/attempt/<id>): the photo of the answer sheet beside each question with the
+  correct answer and marking notes; one press per question (0 to the full marks), an optional note per
+  question, an overall comment. "Save, do not release" keeps it private; "Release the result" needs
+  every question marked. A released result can be taken back. "Let this student sit it again" removes
+  the sitting, photos and marks.
+- Mock tests list shows "N handed in, to mark"; each test's "Given to" list shows where every student is.
+- Result for the family: score, her comment, then question by question: right or wrong, the correct
+  answer, her marking notes and her note. Answers are visible only after release.
+
+Rules enforced in the database (supabase/migrations/20261209000001_test_sittings.sql)
+- Questions readable by a family only once their child's sitting has started; answers only once the
+  result is released; marks hidden until released, including automatic ones.
+- A family can start only a test given to their own child, on screen only if allowed, and cannot give
+  themselves more time or a score. Late on-screen answers are refused by the database, not the page.
+- Photos live in a private bucket (test-uploads). Only the tutor and that child's family can see them;
+  nothing can be added or removed after handing in. Handing in goes through one checked function
+  (hand_in_test).
+
+Checks run
+- Type check, lint, production build: pass.
+- Security rules test: 25 of 25 pass (2 new, covering everything in the list above).
+- Browser walkthrough at 1440x900 and 390x844: pass, including the whole paper flow (start, print pages,
+  upload, hand in, mark from the photo, save without releasing, release, family result) and the
+  on-screen flow (allowed by tutor, paper still offered, answers survive a reload, automatic marks,
+  sit again). Screenshots reviewed.
+- Fixed while testing: "All answers saved" could show while a typed answer was still waiting to be sent.
+
+Not done / notes
+- Part two, after launch and to be scoped and priced by Ayush: the portal reads the photo and marks the
+  short answers itself, with parents and students able to correct a misread and every correction kept
+  beside the original photo; longer answers still go to her. Needs an AI provider account, a cost
+  decision and a data protection review. The answer sheet's fixed, numbered boxes were designed for this.
+  Worth asking her for 10 to 20 real, anonymised completed sheets to measure accuracy.
+- Question pictures (for non-verbal reasoning) are still not built.
+- She can print a test from the preview; a tutor-side printable answer sheet before any sitting exists
+  is not built (the family prints it).
+- Day 11 (online assignments) should follow the same paper-first approach.
+- Hosted deployment still not checked since day 3.
+
 ## 8 Dec 2026: Days 8 and 9 together (catch-up). DONE. Back on the original dates.
 
 Ayush asked for two days in one run to recover the day lost on 6 Dec. Day 10 is Wed 9 Dec, as in the
