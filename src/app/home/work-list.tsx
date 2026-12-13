@@ -1,12 +1,22 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { Download, ExternalLink, FileText } from "lucide-react";
 import { longDayName, shortDay } from "@/lib/dates";
 import { sizeLabel, typeLabel } from "@/lib/files";
 import type { FamilyWork } from "@/lib/library";
+import type { WorkStatus } from "@/lib/work";
 
 const button = "inline-flex h-11 items-center gap-2 rounded-full px-4 text-[0.92rem] font-semibold";
+
+/** For a worksheet the tutor wants back: the label beside its title, and what the button to its page says. */
+const HAND_IN: Record<WorkStatus, { label: string; tone: string; action: string }> = {
+  to_do: { label: "To hand in", tone: "bg-[#fff1b8] text-ink", action: "Hand it in" },
+  started: { label: "Started", tone: "bg-[#fff1b8] text-ink", action: "Carry on handing in" },
+  handed_in: { label: "Handed in", tone: "bg-ink/8 text-ink", action: "See what was handed in" },
+  returned: { label: "Marked", tone: "bg-pen-tint text-pen-dark", action: "See your tutor's feedback" },
+};
 
 /** The worksheets one child has been given. Opening or downloading one records that it has been seen. */
 export function WorkList({ work }: { work: FamilyWork[] }) {
@@ -27,12 +37,22 @@ export function WorkList({ work }: { work: FamilyWork[] }) {
                 <h4 className={`text-[1.05rem] leading-snug break-words ${isNew ? "font-extrabold" : "font-bold"}`}>
                   {entry.title}
                   {isNew ? <span className="ml-2 rounded-full bg-pen px-2 py-0.5 align-middle text-[0.72rem] font-bold text-white">New</span> : null}
+                  {entry.work ? <span className={`ml-2 rounded-full px-2 py-0.5 align-middle text-[0.72rem] font-bold ${HAND_IN[entry.work.status].tone}`}>{HAND_IN[entry.work.status].label}</span> : null}
                 </h4>
                 <p className="text-[0.88rem] text-ink-soft">
                   Given {shortDay(entry.availableOn)}
                   {entry.occurrences > 1 ? ` · ${entry.occurrence} of ${entry.occurrences}` : ""} · {typeLabel(entry.fileName)}, {sizeLabel(entry.sizeBytes)}
                 </p>
-                {entry.dueOn ? <p className="mt-0.5 text-[0.92rem] font-semibold">To finish by {longDayName(entry.dueOn)}</p> : null}
+                {entry.work?.status === "returned" && entry.work.score !== null ? (
+                  <p className="mt-0.5 text-[0.92rem] font-semibold text-pen-dark">
+                    {entry.work.score} out of {entry.work.outOf}
+                  </p>
+                ) : null}
+                {entry.dueOn && (!entry.work || entry.work.status === "to_do" || entry.work.status === "started") ? (
+                  <p className="mt-0.5 text-[0.92rem] font-semibold">
+                    {entry.work ? "To hand in by" : "To finish by"} {longDayName(entry.dueOn)}
+                  </p>
+                ) : null}
                 {entry.note ? <p className="mt-1.5 text-[0.98rem] break-words whitespace-pre-line">{entry.note}</p> : null}
               </div>
             </div>
@@ -45,6 +65,15 @@ export function WorkList({ work }: { work: FamilyWork[] }) {
                 <Download aria-hidden="true" className="size-4.5" />
                 Download
               </a>
+              {entry.work ? (
+                <Link
+                  href={`/home/work/${entry.assignmentId}`}
+                  className={`${button} ${entry.work.status === "handed_in" ? "border border-hairline bg-white/70 hover:bg-white" : "border border-pen/40 bg-pen-tint text-pen-dark hover:bg-white"}`}
+                  aria-label={`${HAND_IN[entry.work.status].action}: ${entry.title}`}
+                >
+                  {HAND_IN[entry.work.status].action}
+                </Link>
+              ) : null}
             </div>
           </li>
         );

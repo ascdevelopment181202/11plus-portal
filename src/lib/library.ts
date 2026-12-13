@@ -2,6 +2,7 @@ import "server-only";
 import { todayInUK } from "@/lib/dates";
 import type { ResourceKind } from "@/lib/files";
 import { createClient } from "@/lib/supabase/server";
+import { SUBMISSION_SUMMARY, summarise, type SubmissionSummaryRow, type WorkSummary } from "@/lib/work";
 
 type One<T> = T | T[] | null;
 const one = <T,>(value: One<T>): T | null => (Array.isArray(value) ? (value[0] ?? null) : value);
@@ -111,6 +112,8 @@ export type SendRow = {
   /** True while the date has not arrived yet, so the family cannot see it. */
   upcoming: boolean;
   openedBy: Opened[];
+  /** Set when the tutor asked for this to be handed back: where that has got to. */
+  work: WorkSummary | null;
 };
 
 /** One "send": the worksheets given together, in one go, to one or more students. */
@@ -144,12 +147,15 @@ type AssignmentRow = {
   occurrence: number;
   occurrences: number;
   repeat_days: number | null;
+  hand_in: boolean;
+  allow_typed: boolean;
+  work_submissions: One<SubmissionSummaryRow>;
   library_items: One<{ title: string; kind: ResourceKind; file_name: string; size_bytes: number } & Timing>;
   students: One<{ full_name: string }>;
   assignment_opens: { user_id: string; opened_at: string }[];
 };
 const ASSIGNMENT_COLUMNS =
-  "id, batch_id, item_id, student_id, note, due_on, assigned_at, available_on, occurrence, occurrences, repeat_days, library_items(title, kind, duration_seconds, silence_from_seconds, trim_silence, file_name, size_bytes), students(full_name), assignment_opens(user_id, opened_at)";
+  `id, batch_id, item_id, student_id, note, due_on, assigned_at, available_on, occurrence, occurrences, repeat_days, hand_in, allow_typed, ${SUBMISSION_SUMMARY}, library_items(title, kind, duration_seconds, silence_from_seconds, trim_silence, file_name, size_bytes), students(full_name), assignment_opens(user_id, opened_at)`;
 
 async function namesOf(supabase: Awaited<ReturnType<typeof createClient>>, rows: AssignmentRow[]): Promise<Map<string, string>> {
   const ids = [...new Set(rows.flatMap((row) => row.assignment_opens.map((open) => open.user_id)))];
@@ -173,6 +179,7 @@ const toSendRow = (row: AssignmentRow, names: Map<string, string>, today = today
   openedBy: row.assignment_opens
     .sort((a, b) => a.opened_at.localeCompare(b.opened_at))
     .map((open) => ({ name: names.get(open.user_id) ?? "Someone in the family", at: open.opened_at })),
+  work: row.hand_in ? summarise(row.work_submissions) : null,
 });
 
 /** Everything of one kind the tutor has given out, newest send first. */
@@ -222,7 +229,7 @@ export async function listSends(kind: ResourceKind): Promise<Send[]> {
   return [...sends.values()];
 }
 
-export type StudentWork = { assignmentId: string; kind: ResourceKind; title: string; availableOn: string; upcoming: boolean; occurrence: number; occurrences: number; dueOn: string | null; openedBy: Opened[] };
+export type StudentWork = { assignmentId: string; kind: ResourceKind; title: string; availableOn: string; upcoming: boolean; occurrence: number; occurrences: number; dueOn: string | null; openedBy: Opened[]; work: WorkSummary | null };
 
 /** For a student's page: every worksheet this student has been given, newest first. */
 export async function listWorkForStudent(studentId: string): Promise<StudentWork[]> {
@@ -241,6 +248,7 @@ export async function listWorkForStudent(studentId: string): Promise<StudentWork
     occurrences: row.occurrences,
     dueOn: row.due_on,
     openedBy: toSendRow(row, names).openedBy,
+    work: row.hand_in ? summarise(row.work_submissions) : null,
   }));
 }
 
@@ -259,6 +267,8 @@ export type FamilyWork = {
   occurrence: number;
   occurrences: number;
   unopened: boolean;
+  /** Set when the tutor asked for this to be handed back: where that has got to. */
+  work: WorkSummary | null;
 };
 
 /**
@@ -292,6 +302,7 @@ export async function listWorkForFamily(userId: string): Promise<FamilyWork[]> {
         occurrence: row.occurrence,
         occurrences: row.occurrences,
         unopened: !row.assignment_opens.some((open) => open.user_id === userId),
+        work: row.hand_in ? summarise(row.work_submissions) : null,
       };
     });
 }

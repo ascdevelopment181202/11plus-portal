@@ -7,6 +7,7 @@ import { requireRole } from "@/lib/auth";
 import { addDays, daysBetween, isDay, todayInUK } from "@/lib/dates";
 import { KINDS, mimeFor, sizeLabel, type ResourceKind } from "@/lib/files";
 import { createClient } from "@/lib/supabase/server";
+import { photoPathsFor } from "@/lib/work";
 
 export type ActionResult = { error?: string; notice?: string };
 
@@ -192,6 +193,8 @@ export async function assignItems(_previous: ActionResult, formData: FormData): 
   if (items.length * students.length * times > 3000) return { error: "That is too much to give in one go. Choose fewer items, students or repeats." };
   // Each repeat gets the same number of days to finish as the first one.
   const daysToFinish = due ? daysBetween(start, due).length - 1 : null;
+  // Asking for work back applies to worksheets only: there is nothing to hand in for a video.
+  const wanted = String(formData.get("handIn") ?? "none");
 
   const batch = randomUUID();
   const rows = [];
@@ -209,6 +212,8 @@ export async function assignItems(_previous: ActionResult, formData: FormData): 
           occurrence: n + 1,
           occurrences: times,
           repeat_days: repeating ? gap : null,
+          hand_in: item.kind === "document" && (wanted === "photo" || wanted === "typed"),
+          allow_typed: item.kind === "document" && wanted === "typed",
         });
       }
     }
@@ -236,7 +241,72 @@ export async function takeBack(formData: FormData): Promise<void> {
   const assignmentId = String(formData.get("assignmentId") ?? "");
   const batchId = String(formData.get("batchId") ?? "");
   const supabase = await createClient();
-  if (isId(assignmentId)) await supabase.from("assignments").delete().eq("id", assignmentId);
-  else if (isId(batchId)) await supabase.from("assignments").delete().eq("batch_id", batchId);
+  // Photos a family handed in for this work go with it, so nothing is left behind in storage.
+  const filter = isId(assignmentId) ? { assignmentId } : isId(batchId) ? { batchId } : null;
+  if (!filter) return;
+  const photos = await photoPathsFor(supabase, filter);
+  const removal = supabase.from("assignments").delete();
+  const { error } = await (filter.assignmentId ? removal.eq("id", filter.assignmentId) : removal.eq("batch_id", filter.batchId!));
+  if (!error && photos.length > 0) await supabase.storage.from("work-uploads").remove(photos);
   refresh();
+}
+
+/**
+ * Saves the tutor's mark and written feedback on a piece of handed-in work. "Return" also
+ * gives it back to the family, who see nothing of it until then.
+ */
+export async function saveFeedback(_previous: ActionResult, formData: FormData): Promise<ActionResult> {
+  await requireRole("tutor");
+  const submissionId = String(formData.get("submissionId") ?? "");
+  if (!isId(submissionId)) return { error: "That piece of work could not be found." };
+  const returning = formData.get("intent") === "return";
+  const comment = clean(formData.get("comment"), 4000);
+  const scoreText = String(formData.get("score") ?? "").trim();
+  const outOfText = String(formData.get("outOf") ?? "").trim();
+  let score: number | null = null;
+  let outOf: number | null = null;
+  if (scoreText || outOfText) {
+    score = Number(scoreText);
+    outOf = Number(outOfText);
+    if (!scoreText || !outOfText) return { error: "For a mark, fill in both boxes: the mark and what it is out of. Or leave both empty." };
+    if (!Number.isInteger(outOf) || outOf < 1 || outOf > 1000) return { error: "\"Out of\" must be a whole number from 1 to 1000." };
+    if (!Number.isInteger(score) || score < 0 || score > outOf) return { error: `The mark must be a whole number from 0 to ${outOf}.` };
+  }
+  if (returning && score === null && !comment) return { error: "Write a comment or give a mark before returning it." };
+
+  const supabase = await createClient();
+  const { data: submission } = await supabase.from("work_submissions").select("id, submitted_at").eq("id", submissionId).maybeSingle();
+  if (!submission?.submitted_at) return { error: "This work has not been handed in, so it cannot be marked yet." };
+  const { data: existing } = await supabase.from("work_feedback").select("returned_at").eq("submission_id", submissionId).maybeSingle();
+  const now = new Date().toISOString();
+  const { error } = await supabase.from("work_feedback").upsert(
+    { submission_id: submissionId, score, out_of: outOf, comment, updated_at: now, returned_at: existing?.returned_at ?? (returning ? now : null) },
+    { onConflict: "submission_id" },
+  );
+  if (error) return { error: "The feedback could not be saved. Please try again." };
+  refresh();
+  revalidatePath("/tutor/students", "layout");
+  if (returning && !existing?.returned_at) redirect("/tutor/assignments?show=mark&returned=1");
+  return { notice: existing?.returned_at ? "Saved. The family sees the change straight away." : "Saved. The family cannot see it until you return it." };
+}
+
+/** Takes returned feedback back: the family no longer sees it, and it can be changed and returned again. */
+export async function takeFeedbackBack(formData: FormData): Promise<void> {
+  await requireRole("tutor");
+  const submissionId = String(formData.get("submissionId") ?? "");
+  if (!isId(submissionId)) return;
+  const supabase = await createClient();
+  await supabase.from("work_feedback").update({ returned_at: null, updated_at: new Date().toISOString() }).eq("submission_id", submissionId);
+  refresh();
+}
+
+/** Asks for the work to be done again: the feedback is removed and the family can add to it and hand in once more. */
+export async function askAgain(formData: FormData): Promise<void> {
+  await requireRole("tutor");
+  const submissionId = String(formData.get("submissionId") ?? "");
+  if (!isId(submissionId)) return;
+  const supabase = await createClient();
+  await supabase.rpc("reopen_work", { p_submission: submissionId });
+  refresh();
+  redirect("/tutor/assignments?show=mark");
 }

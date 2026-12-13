@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { CalendarClock, CheckCheck, Clock, FileText, PlayCircle, Repeat } from "lucide-react";
+import { CalendarClock, CheckCheck, ChevronRight, Clock, FileText, Inbox, PlayCircle, Repeat } from "lucide-react";
 import { ConfirmButton } from "@/components/confirm-button";
 import { EmptyState } from "@/components/empty-state";
 import { AssignmentsPreview, VideosPreview } from "@/components/section-previews";
 import { longDayName, shortDay, stampUK } from "@/lib/dates";
 import { KINDS, type ResourceKind } from "@/lib/files";
-import { getLibrary, listSends, type Send } from "@/lib/library";
+import { getLibrary, listSends, type Send, type SendRow } from "@/lib/library";
+import { listHandedIn, type MarkingRow } from "@/lib/work";
 import { stopRepeat, takeBack } from "./actions";
 import { LibraryPanel } from "./library-panel";
 
@@ -17,8 +18,8 @@ const SEEN = { document: { past: "opened", by: "Opened by", not: "Not opened yet
  * A whole library section: the Assignments screen (worksheets) and the Videos screen are the
  * same thing for two kinds of item, so they share this.
  */
-export function LibrarySection({ kind, title, lead, show, given }: { kind: ResourceKind; title: string; lead: string; show?: string; given?: string }) {
-  const showingSent = show === "sent";
+export function LibrarySection({ kind, title, lead, show, given, returned }: { kind: ResourceKind; title: string; lead: string; show?: string; given?: string; returned?: boolean }) {
+  const view: View = show === "sent" ? "sent" : show === "mark" && kind === "document" ? "mark" : "library";
   return (
     <>
       <header className="mb-6">
@@ -28,7 +29,7 @@ export function LibrarySection({ kind, title, lead, show, given }: { kind: Resou
 
       {/* The title appears at once; the lists follow as soon as they arrive. */}
       <Suspense
-        key={showingSent ? "sent" : "library"}
+        key={view}
         fallback={
           <div aria-busy="true" aria-label="Loading">
             <div className="skeleton h-14 w-72 max-w-full rounded-full!" />
@@ -37,14 +38,18 @@ export function LibrarySection({ kind, title, lead, show, given }: { kind: Resou
           </div>
         }
       >
-        <Lists kind={kind} showingSent={showingSent} given={given} />
+        <Lists kind={kind} view={view} given={given} justReturned={Boolean(returned)} />
       </Suspense>
     </>
   );
 }
 
-async function Lists({ kind, showingSent, given }: { kind: ResourceKind; showingSent: boolean; given?: string }) {
-  const [{ items, folders }, sends] = await Promise.all([getLibrary(kind), listSends(kind)]);
+type View = "library" | "sent" | "mark";
+
+async function Lists({ kind, view, given, justReturned }: { kind: ResourceKind; view: View; given?: string; justReturned: boolean }) {
+  // Only worksheets are handed back, so only the Assignments screen has a "To mark" list.
+  const [{ items, folders }, sends, handedIn] = await Promise.all([getLibrary(kind), listSends(kind), kind === "document" ? listHandedIn() : null]);
+  const showingSent = view === "sent";
   const { base, one, many } = KINDS[kind];
   const tab = (active: boolean) =>
     `inline-flex h-11 items-center gap-2 rounded-full px-5 font-semibold whitespace-nowrap transition-colors ${
@@ -56,16 +61,23 @@ async function Lists({ kind, showingSent, given }: { kind: ResourceKind; showing
   return (
     <>
       <nav aria-label="Lists" className="glass mb-5 inline-flex max-w-full gap-1 overflow-x-auto rounded-full p-1.5">
-        <Link href={base} aria-current={showingSent ? undefined : "page"} className={tab(!showingSent)}>
+        <Link href={base} aria-current={view === "library" ? "page" : undefined} className={tab(view === "library")}>
           Library <span className={badge}>{items.length}</span>
         </Link>
         <Link href={`${base}?show=sent`} aria-current={showingSent ? "page" : undefined} className={tab(showingSent)}>
           Given to students <span className={badge}>{sends.length}</span>
         </Link>
+        {handedIn ? (
+          <Link href={`${base}?show=mark`} aria-current={view === "mark" ? "page" : undefined} className={tab(view === "mark")}>
+            To mark <span className={handedIn.waiting.length > 0 ? "rounded-full bg-pen px-2 py-0.5 text-[0.8rem] text-white tabular-nums" : badge}>{handedIn.waiting.length}</span>
+          </Link>
+        ) : null}
       </nav>
 
-      {!showingSent ? (
+      {view === "library" ? (
         <LibraryPanel kind={kind} items={items} folders={folders} />
+      ) : view === "mark" && handedIn ? (
+        <MarkingList waiting={handedIn.waiting} returned={handedIn.returned} justReturned={justReturned} />
       ) : (
         <>
           {count > 0 ? (
@@ -90,6 +102,97 @@ async function Lists({ kind, showingSent, given }: { kind: ResourceKind; showing
         </>
       )}
     </>
+  );
+}
+
+/** Handed-in work: what is waiting for her first, then what she has already returned. */
+function MarkingList({ waiting, returned, justReturned }: { waiting: MarkingRow[]; returned: MarkingRow[]; justReturned: boolean }) {
+  if (waiting.length === 0 && returned.length === 0) {
+    return (
+      <EmptyState icon={Inbox} title="Nothing handed in yet">
+        <p>
+          When you give a worksheet, choose &ldquo;Yes&rdquo; under &ldquo;Do you want it handed back to you?&rdquo;. The family uploads a photo of the finished page and it appears here for you to mark.
+        </p>
+      </EmptyState>
+    );
+  }
+  const what = (row: MarkingRow) => [row.photos > 0 ? `${row.photos} ${row.photos === 1 ? "photo" : "photos"}` : "", row.typed ? "typed answers" : ""].filter(Boolean).join(" and ");
+  const card = "lift flex flex-wrap items-center gap-x-4 gap-y-1 rounded-(--radius-card) bg-white/60 px-4 py-3.5 hover:bg-white";
+  return (
+    <div className="grid gap-5">
+      {justReturned ? (
+        <p role="status" className="rounded-(--radius-control) bg-pen-tint px-4 py-3 font-semibold text-pen-dark">
+          Returned. The family can now see your feedback on their home screen.
+        </p>
+      ) : null}
+      <section aria-labelledby="waiting-heading" className="glass rounded-(--radius-panel) p-3">
+        <h2 id="waiting-heading" className="px-3 pt-2 pb-2.5 text-[1.2rem]">
+          Waiting for you
+        </h2>
+        {waiting.length === 0 ? (
+          <p className="px-3 pb-3 text-ink-soft">You are up to date. Nothing is waiting to be marked.</p>
+        ) : (
+          <ul className="grid gap-1.5">
+            {waiting.map((row) => (
+              <li key={row.submissionId}>
+                <Link href={`/tutor/assignments/work/${row.submissionId}`} className={card}>
+                  <span className="min-w-0 basis-64 grow">
+                    <span className="block font-bold">{row.studentName}</span>
+                    <span className="block text-[0.92rem] break-words text-ink-soft">{row.title}</span>
+                  </span>
+                  <span className="text-[0.9rem] text-ink-soft">
+                    Handed in {stampUK(row.submittedAt)} · {what(row)}
+                    {row.drafted ? " · feedback started" : ""}
+                  </span>
+                  <span className="ml-auto inline-flex items-center gap-1 font-semibold text-pen-dark">
+                    Mark
+                    <ChevronRight aria-hidden="true" className="size-4.5" />
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      {returned.length > 0 ? (
+        <section aria-labelledby="returned-heading" className="glass rounded-(--radius-panel) p-3">
+          <h2 id="returned-heading" className="px-3 pt-2 pb-2.5 text-[1.2rem]">
+            Marked and returned
+          </h2>
+          <ul className="grid gap-1.5">
+            {returned.map((row) => (
+              <li key={row.submissionId}>
+                <Link href={`/tutor/assignments/work/${row.submissionId}`} className={card}>
+                  <span className="min-w-0 basis-64 grow">
+                    <span className="block font-bold">{row.studentName}</span>
+                    <span className="block text-[0.92rem] break-words text-ink-soft">{row.title}</span>
+                  </span>
+                  <span className="text-[0.9rem] text-ink-soft">
+                    Returned {stampUK(row.returnedAt!)}
+                    {row.score !== null ? ` · ${row.score} out of ${row.outOf}` : ""}
+                  </span>
+                  <ChevronRight aria-hidden="true" className="ml-auto size-4.5 text-ink-soft" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+/** Where a worksheet that was asked for back has got to, in the tutor's words. */
+function HandInState({ row }: { row: SendRow }) {
+  if (!row.work) return null;
+  const { status, submissionId, score, outOf } = row.work;
+  if (status === "to_do" || status === "started" || !submissionId) {
+    return <p className="basis-full text-[0.88rem] text-ink-soft sm:basis-auto">{status === "started" ? "Hand-in started, not handed in yet" : "To be handed back: not handed in yet"}</p>;
+  }
+  return (
+    <Link href={`/tutor/assignments/work/${submissionId}`} className={`inline-flex h-9 items-center rounded-full px-3.5 text-[0.86rem] font-semibold ${status === "handed_in" ? "bg-pen text-white hover:bg-pen-dark" : "bg-pen-tint text-pen-dark hover:bg-white"}`}>
+      {status === "handed_in" ? "Handed in: mark it" : score !== null ? `Returned, ${score} out of ${outOf}` : "Marked and returned"}
+    </Link>
   );
 }
 
@@ -164,6 +267,7 @@ function SendCard({ send, kind }: { send: Send; kind: ResourceKind }) {
                     {seen.not}
                   </p>
                 )}
+                <HandInState row={row} />
                 <form action={takeBack}>
                   <input type="hidden" name="assignmentId" value={row.assignmentId} />
                   <button type="submit" className="inline-flex h-9 items-center rounded-full px-3 text-[0.86rem] font-semibold text-ink-soft hover:text-alert" aria-label={`Take ${row.itemTitle}${repeating ? ` (${row.occurrence} of ${send.occurrences})` : ""} back from ${row.studentName}`}>

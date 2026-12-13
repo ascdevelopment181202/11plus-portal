@@ -577,3 +577,81 @@ test("an on-screen sitting: the clock is enforced by the database and marking is
     await t.remove();
   }
 });
+
+test("handing work in: only for work that was asked for back, private to the family, and no feedback until it is returned", async () => {
+  const tutor = await signedIn("tutor@sample.example");
+  const hazel = await signedIn("hazel.oakley@sample.example");
+  const jasper = await signedIn("jasper.birch@sample.example");
+  const { data: rowan } = await tutor.from("students").select("id").eq("full_name", "Rowan Oakley").single();
+  const { data: item } = await tutor.from("library_items").select("id").eq("title", "Synonyms, set 1").single();
+  const batch = crypto.randomUUID();
+  const give = (extra) => tutor.from("assignments").insert({ batch_id: batch, item_id: item.id, student_id: rowan.id, ...extra }).select("id").single();
+  const { data: wanted } = await give({ hand_in: true });
+  const { data: typedToo } = await give({ hand_in: true, allow_typed: true });
+  const { data: plain } = await give({});
+  const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  const { data: later } = await give({ hand_in: true, available_on: tomorrow });
+  assert.ok((await give({ allow_typed: true })).error, "typing cannot be allowed on work that is not handed back");
+  const paths = [];
+  const begin = (who, assignmentId, extra = {}) => who.from("work_submissions").insert({ assignment_id: assignmentId, student_id: rowan.id, ...extra }).select("id").single();
+  try {
+    // Beginning: only her own child's work, only where the tutor asked for it back, only once it has arrived.
+    assert.ok((await begin(hazel, plain.id)).error, "not asked for back");
+    assert.ok((await begin(hazel, later.id)).error, "not arrived yet");
+    assert.ok((await begin(jasper, wanted.id)).error, "another family cannot begin it");
+    assert.ok((await begin(hazel, wanted.id, { submitted_at: new Date().toISOString() })).error, "cannot be created already handed in");
+    const { data: submission, error } = await begin(hazel, wanted.id);
+    assert.equal(error, null);
+    const { data: typedSubmission } = await begin(hazel, typedToo.id);
+
+    // Nothing to hand in yet. Typing is refused where the tutor did not allow it.
+    assert.ok((await hazel.rpc("hand_in_work", { p_submission: submission.id })).error, "nothing to hand in");
+    await hazel.from("work_submissions").update({ typed_answer: "sneaky" }).eq("id", submission.id);
+    assert.equal((await tutor.from("work_submissions").select("typed_answer").eq("id", submission.id).single()).data.typed_answer, null, "typing not allowed here");
+    assert.equal((await hazel.from("work_submissions").update({ typed_answer: "1. big\n2. small" }).eq("id", typedSubmission.id).select("id")).data.length, 1, "typing allowed there");
+    assert.ok((await hazel.from("work_submissions").update({ submitted_at: new Date().toISOString() }).eq("id", typedSubmission.id)).error, "a family cannot set the hand-in date itself");
+
+    // Photos: hers only, in her own folder only, and invisible to another family.
+    const path = `work/${submission.id}/${crypto.randomUUID()}.png`;
+    paths.push(path);
+    assert.equal((await hazel.storage.from("work-uploads").upload(path, Buffer.from("fake image"), { contentType: "image/png" })).error, null);
+    assert.equal((await hazel.from("work_uploads").insert({ submission_id: submission.id, file_path: path, file_name: "page.png", mime_type: "image/png", size_bytes: 10 })).error, null);
+    assert.ok((await hazel.storage.from("work-uploads").upload(`work/${crypto.randomUUID()}/x.png`, Buffer.from("x"), { contentType: "image/png" })).error, "no uploads outside her own work");
+    assert.ok((await jasper.storage.from("work-uploads").upload(`work/${submission.id}/${crypto.randomUUID()}.png`, Buffer.from("x"), { contentType: "image/png" })).error, "another family cannot add to it");
+    assert.ok((await jasper.storage.from("work-uploads").createSignedUrl(path, 30)).error, "or see the photo");
+    assert.deepEqual((await jasper.from("work_uploads").select("id").eq("submission_id", submission.id)).data, []);
+    assert.deepEqual((await jasper.from("work_submissions").select("id").in("id", [submission.id, typedSubmission.id])).data, []);
+    assert.ok((await jasper.rpc("hand_in_work", { p_submission: submission.id })).error, "or hand it in");
+
+    // Handed in: nothing more can be added, removed or typed.
+    assert.equal((await hazel.rpc("hand_in_work", { p_submission: submission.id })).error, null);
+    assert.equal((await hazel.rpc("hand_in_work", { p_submission: typedSubmission.id })).error, null, "typed answers alone can be handed in");
+    assert.ok((await hazel.storage.from("work-uploads").upload(`work/${submission.id}/${crypto.randomUUID()}.png`, Buffer.from("x"), { contentType: "image/png" })).error, "no more photos after handing in");
+    await hazel.from("work_uploads").delete().eq("submission_id", submission.id);
+    await hazel.storage.from("work-uploads").remove([path]);
+    assert.equal((await tutor.from("work_uploads").select("id").eq("submission_id", submission.id)).data.length, 1, "and none removed");
+    await hazel.from("work_submissions").update({ typed_answer: "changed" }).eq("id", typedSubmission.id);
+    assert.equal((await tutor.from("work_submissions").select("typed_answer").eq("id", typedSubmission.id).single()).data.typed_answer, "1. big\n2. small");
+    assert.ok((await tutor.storage.from("work-uploads").createSignedUrl(path, 30)).data?.signedUrl, "the tutor can see the photo");
+
+    // Feedback: a family cannot write it, and sees it only once the tutor returns it.
+    assert.ok((await hazel.from("work_feedback").insert({ submission_id: submission.id, score: 10, out_of: 10, returned_at: new Date().toISOString() })).error);
+    assert.ok((await tutor.from("work_feedback").insert({ submission_id: submission.id, score: 11, out_of: 10 })).error, "a mark cannot be more than the total");
+    assert.equal((await tutor.from("work_feedback").insert({ submission_id: submission.id, score: 7, out_of: 10, comment: "Draft thoughts" })).error, null);
+    assert.deepEqual((await hazel.from("work_feedback").select("score").eq("submission_id", submission.id)).data, [], "hidden until returned");
+    await tutor.from("work_feedback").update({ returned_at: new Date().toISOString() }).eq("submission_id", submission.id);
+    assert.deepEqual((await hazel.from("work_feedback").select("score, out_of, comment").eq("submission_id", submission.id)).data, [{ score: 7, out_of: 10, comment: "Draft thoughts" }]);
+    assert.deepEqual((await jasper.from("work_feedback").select("score").eq("submission_id", submission.id)).data, [], "but not to anyone else");
+    await hazel.from("work_feedback").update({ score: 10 }).eq("submission_id", submission.id);
+    assert.equal((await tutor.from("work_feedback").select("score").eq("submission_id", submission.id).single()).data.score, 7);
+
+    // Asking for it again is the tutor's call only. It removes the feedback and reopens the work.
+    assert.ok((await hazel.rpc("reopen_work", { p_submission: submission.id })).error);
+    assert.equal((await tutor.rpc("reopen_work", { p_submission: submission.id })).error, null);
+    assert.deepEqual((await tutor.from("work_feedback").select("score").eq("submission_id", submission.id)).data, []);
+    assert.equal((await hazel.rpc("hand_in_work", { p_submission: submission.id })).error, null, "and it can be handed in again");
+  } finally {
+    await tutor.from("assignments").delete().eq("batch_id", batch);
+    await tutor.storage.from("work-uploads").remove(paths);
+  }
+});

@@ -140,6 +140,15 @@ function GivenList({ heading, entries, video }: { heading: string; entries: Stud
                     ? "Not watched yet"
                     : "Not opened yet"}
             </p>
+            {entry.work && !entry.upcoming ? (
+              entry.work.submissionId && (entry.work.status === "handed_in" || entry.work.status === "returned") ? (
+                <Link href={`/tutor/assignments/work/${entry.work.submissionId}`} className={`inline-flex h-9 items-center rounded-full px-3.5 text-[0.86rem] font-semibold ${entry.work.status === "handed_in" ? "bg-pen text-white hover:bg-pen-dark" : "bg-pen-tint text-pen-dark hover:bg-white"}`}>
+                  {entry.work.status === "handed_in" ? "Handed in: mark it" : entry.work.score !== null ? `Returned, ${entry.work.score} out of ${entry.work.outOf}` : "Marked and returned"}
+                </Link>
+              ) : (
+                <p className="basis-full text-[0.88rem] text-ink-soft">To be handed back: not handed in yet</p>
+              )
+            ) : null}
           </li>
         ))}
       </ul>

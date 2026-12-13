@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { startTransition, useActionState, useState, type FormEvent } from "react";
-import { FileText, Info, Repeat, Send, X } from "lucide-react";
+import { FileText, Info, Repeat, Send, Undo2, X } from "lucide-react";
 import { StudentPicker, type PickerGroup, type PickerStudent } from "@/components/student-picker";
 import { addDays, shortDay, weekdayName } from "@/lib/dates";
 import { durationLabel, sizeLabel, typeLabel } from "@/lib/files";
@@ -20,6 +20,7 @@ export function AssignForm({
   groups,
   holdings,
   today,
+  canHandIn,
 }: {
   /** The section to go back to: Assignments for worksheets, Videos for videos. */
   base: string;
@@ -30,6 +31,8 @@ export function AssignForm({
   groups: PickerGroup[];
   holdings: Holding[];
   today: string;
+  /** Worksheets can be asked for back. Videos cannot. */
+  canHandIn: boolean;
 }) {
   const [items, setItems] = useState(initial);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
@@ -135,6 +138,30 @@ export function AssignForm({
             </p>
           ) : null}
         </div>
+
+        {canHandIn ? (
+          <fieldset className="mt-4 rounded-(--radius-card) bg-white/55 p-4">
+            <legend className="float-left mb-2 flex w-full items-center gap-2 font-semibold">
+              <Undo2 aria-hidden="true" className="size-4.5 text-pen-dark" />
+              Do you want it handed back to you?
+            </legend>
+            <div className="clear-both grid gap-1.5">
+              {[
+                { value: "none", title: "No", detail: "It is for the family to do at home." },
+                { value: "photo", title: "Yes, as a photo", detail: "The child does it on paper and the family uploads a photo. You mark it and write back." },
+                { value: "typed", title: "Yes, as a photo or typed", detail: "As above, and the child may type the answers in the portal instead." },
+              ].map((choice) => (
+                <label key={choice.value} className="flex min-h-12 cursor-pointer items-start gap-3 rounded-[12px] px-3 py-2.5 hover:bg-white/70 has-checked:bg-white">
+                  <input type="radio" name="handIn" value={choice.value} defaultChecked={choice.value === "none"} className="mt-1 size-4.5 accent-pen" />
+                  <span>
+                    <span className="block font-semibold">{choice.title}</span>
+                    <span className="block text-[0.9rem] text-ink-soft">{choice.detail}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ) : null}
 
         {already.length > 0 ? (
           <div role="status" className="mt-4 flex gap-3 rounded-(--radius-control) bg-[#fff6d6] px-4 py-3 text-[0.95rem]">

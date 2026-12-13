@@ -17,6 +17,9 @@ const BANNED = ["Overview", "Progress", "Updates", "issue"];
 
 // A lesson for Rowan tomorrow at 9am, so a parent's "next lesson" has something certain to show.
 const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+// A date to finish work by that is always a few days ahead, and how the family sees it written.
+const dueDay = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+const dueDayWords = new Date(`${dueDay}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 const nextLessonPattern = new RegExp(`${new Date(`${tomorrow}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })} at 9:00am`);
 
 const server = spawn("npx", ["next", "start", "-p", String(PORT)], { stdio: "ignore", detached: true });
@@ -147,8 +150,14 @@ async function run(label, size) {
     await page.getByRole("heading", { name: "In the library" }).waitFor();
     await page.getByText("Fractions practice").first().waitFor();
     await noOverflow(page, "library");
-    if (label === "desktop") await libraryWalkthrough(browser, page, shot);
-    else {
+    if (label === "desktop") {
+      await libraryWalkthrough(browser, page, shot);
+      await workWalkthrough(browser, page, shot);
+    } else {
+      await page.goto(`${BASE}/tutor/assignments?show=mark`);
+      await page.getByRole("heading", { name: "Nothing handed in yet" }).waitFor();
+      await shot(page, "tutor-to-mark-empty");
+      await noOverflow(page, "to mark");
       await page.goto(`${BASE}/tutor/assignments?show=sent`);
       await page.getByText("Show who has opened it").first().click();
       await page.getByText(/Opened by Hazel Oakley, /).waitFor();
@@ -347,7 +356,7 @@ async function libraryWalkthrough(browser, page, shot) {
     await page.getByRole("heading", { name: "Give to students", level: 1 }).waitFor();
     await page.waitForLoadState("networkidle");
     await page.getByLabel("Note for the family (optional)").fill("Please try these two before Friday.");
-    await page.getByLabel("To finish by (optional)").fill("2026-12-11");
+    await page.getByLabel("To finish by (optional)").fill(dueDay);
     await page.getByLabel(/Rowan Oakley/).check();
     await page.waitForTimeout(300);
     await shot(page, "tutor-assign");
@@ -366,7 +375,7 @@ async function libraryWalkthrough(browser, page, shot) {
     await hazel.waitForURL(`${BASE}/home`);
     await hazel.getByRole("heading", { name: "Rowan's worksheets" }).waitFor();
     await hazel.getByText("Please try these two before Friday.").first().waitFor();
-    await hazel.getByText("To finish by Friday 11 December").first().waitFor();
+    await hazel.getByText(`To finish by ${dueDayWords}`).first().waitFor();
     // The two new worksheets, plus the sample video nobody has watched yet.
     assert.equal(await hazel.getByText("New", { exact: true }).count(), 3);
     const over = await hazel.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -512,6 +521,218 @@ async function libraryWalkthrough(browser, page, shot) {
     assert.deepEqual(left, [], "the stored file is gone");
   } finally {
     await hazelCtx.close();
+    await tidy();
+  }
+}
+
+/**
+ * Handing work back: the tutor gives a worksheet and asks for it back, the family photographs
+ * the finished page (and types, where allowed) and hands it in, another family cannot reach
+ * it, the tutor marks it and returns it, the family sees the mark and comment only then, and
+ * the tutor can ask for it to be done again.
+ */
+async function workWalkthrough(browser, page, shot) {
+  const supabase = await asTutor();
+  const NOTE = "Please hand this one back by Friday.";
+  const tidy = async () => {
+    const { data: rows } = await supabase.from("assignments").select("id, work_submissions(work_uploads(file_path))").eq("note", NOTE);
+    const paths = (rows ?? []).flatMap((row) => [row.work_submissions].flat().filter(Boolean).flatMap((submission) => submission.work_uploads.map((upload) => upload.file_path)));
+    if (rows?.length) await supabase.from("assignments").delete().in("id", rows.map((row) => row.id));
+    if (paths.length) await supabase.storage.from("work-uploads").remove(paths);
+  };
+  await tidy();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-GB" });
+  const other = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-GB" });
+  const tutorPhone = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-GB" });
+  const family = await phone.newPage();
+  const problems = [];
+  family.on("pageerror", (e) => problems.push(e.message));
+  const tall = async (target, name) => {
+    const height = await target.evaluate(() => document.documentElement.scrollHeight);
+    await target.setViewportSize({ width: 390, height: Math.max(844, height) });
+    await target.screenshot({ path: `tests/screens/phone-${name}.png` });
+    await target.setViewportSize({ width: 390, height: 844 });
+  };
+  const narrow = async (target, where) => assert.ok((await target.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 0, `phone ${where}: horizontal overflow`);
+  try {
+    // ---- The tutor gives a worksheet and asks for it back ----
+    await page.goto(`${BASE}/tutor/assignments?show=mark`);
+    await page.getByRole("heading", { name: "Nothing handed in yet" }).waitFor();
+    await shot(page, "tutor-to-mark-empty");
+    const { data: sequences } = await supabase.from("library_items").select("id").eq("title", "Sequences").single();
+    await page.goto(`${BASE}/tutor/assignments/assign?items=${sequences.id}`);
+    await page.waitForLoadState("networkidle");
+    await page.getByLabel(/Willow Birch/).check();
+    await page.getByLabel("Note for the family (optional)").fill(NOTE);
+    assert.ok(await page.getByRole("radio", { name: /^No/ }).isChecked(), "handing back is off unless she asks for it");
+    await page.getByRole("radio", { name: /Yes, as a photo or typed/ }).check();
+    await page.getByRole("group", { name: "Do you want it handed back to you?" }).scrollIntoViewIfNeeded();
+    await shot(page, "tutor-assign-hand-back");
+    await page.getByRole("button", { name: "Give to 1 student" }).click();
+    await page.getByText("1 worksheet given to 1 student.").waitFor();
+    await page.getByText("Show who has opened it").first().click();
+    await page.getByText("To be handed back: not handed in yet").first().waitFor();
+    const { data: given } = await supabase.from("assignments").select("id, hand_in, allow_typed").eq("note", NOTE).single();
+    assert.deepEqual([given.hand_in, given.allow_typed], [true, true]);
+
+    // ---- The family hands it in, on a phone ----
+    await signIn(family, "jasper.birch@sample.example");
+    await family.getByRole("heading", { name: "Willow's worksheets" }).waitFor();
+    await family.getByText("To hand in", { exact: true }).waitFor();
+    await family.getByText("To hand in by", { exact: false }).count();
+    await tall(family, "family-work-home");
+    await family.waitForLoadState("networkidle");
+    await family.getByRole("link", { name: "Hand it in: Sequences" }).click();
+    await family.getByRole("heading", { name: "How to hand it in" }).waitFor();
+    await family.getByText("Add a photo or type the answers first.").waitFor();
+    assert.equal(await family.getByRole("button", { name: "Hand it in" }).count(), 0, "nothing to hand in yet");
+    await narrow(family, "hand in");
+    await tall(family, "family-work-steps");
+
+    // A stand-in for a photographed worksheet with a child's handwriting on it.
+    const drawing = await other.newPage();
+    await drawing.setContent(`<body style="margin:0;background:#f3efe6"><div style="width:760px;padding:44px 52px;font:20px/2.1 Georgia,serif;color:#222"><h1 style="font-size:30px;margin:0 0 6px">Sequences</h1><p style="margin:0 0 18px;color:#555">Write the next number in each sequence.</p>${[["2, 4, 6, 8,", "10"], ["5, 10, 15, 20,", "25"], ["3, 6, 12, 24,", "48"], ["1, 4, 9, 16,", "25"], ["40, 35, 30, 25,", "20"], ["2, 3, 5, 8, 12,", "17"]].map(([q, a], i) => `<p style="margin:0">${i + 1}. &nbsp; ${q} <span style="display:inline-block;min-width:90px;border-bottom:2px solid #999;text-align:center;color:#1c2f8f;font:italic 600 28px 'Comic Sans MS','Segoe Print',cursive;transform:rotate(-1.5deg)">${a}</span></p>`).join("")}</div></body>`);
+    const photo = await drawing.locator("div").first().screenshot({ type: "jpeg", quality: 82 });
+    await drawing.close();
+
+    await family.getByLabel("Choose photos of the finished work").setInputFiles([{ name: "notes.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: Buffer.from("x") }]);
+    await family.locator("[role=alert]").filter({ hasText: "notes.docx" }).waitFor();
+    await family.getByLabel("Choose photos of the finished work").setInputFiles([{ name: "IMG_3310.jpg", mimeType: "image/jpeg", buffer: photo }]);
+    await family.getByRole("link", { name: /Page 1/ }).waitFor();
+    await family.getByText("Ready to go: 1 page.").waitFor();
+    // Typing is allowed on this one. It saves on leaving the box and survives closing the page.
+    await family.getByLabel("Or type the answers here").fill("6. I added one more each time: +1, +2, +3, +4, so the next is +5.");
+    await family.getByRole("heading", { name: "How to hand it in" }).click();
+    await family.getByText("Saved", { exact: true }).waitFor();
+    await family.reload();
+    assert.match(await family.getByLabel("Or type the answers here").inputValue(), /I added one more each time/);
+    await family.getByText("Ready to go: 1 page and your typed answers.").waitFor();
+    await tall(family, "family-work-ready");
+    await family.waitForLoadState("networkidle");
+    await family.getByRole("button", { name: "Hand it in" }).click();
+    await family.getByRole("button", { name: "Yes, hand it in" }).click();
+    await family.getByRole("heading", { name: "Handed in", exact: true }).waitFor();
+    assert.equal(await family.getByRole("button", { name: /Remove page/ }).count(), 0, "nothing can be changed after handing in");
+    assert.equal(await family.getByLabel("Or type the answers here").count(), 0);
+    await tall(family, "family-work-handed-in");
+
+    // ---- A second family cannot reach the work or the photo ----
+    const { data: submission } = await supabase.from("work_submissions").select("id, submitted_at, work_uploads(id)").eq("assignment_id", given.id).single();
+    assert.ok(submission.submitted_at, "recorded as handed in");
+    const stranger = await other.newPage();
+    await signIn(stranger, "hazel.oakley@sample.example");
+    await stranger.waitForURL(`${BASE}/home`);
+    assert.ok(!(await stranger.locator("body").innerText()).includes("Sequences"), "Hazel must not see Willow's worksheet");
+    await stranger.goto(`${BASE}/home/work/${given.id}`);
+    await stranger.getByText(/could not be found/i).waitFor();
+    const strangerSees = await stranger.locator("body").innerText();
+    for (const secret of ["Sequences", "Willow", "IMG_3310", "I added one more"]) assert.ok(!strangerSees.includes(secret), `another family must not see "${secret}" on the hand-in page`);
+    assert.equal((await stranger.goto(`${BASE}/files/work/${submission.work_uploads[0].id}`)).status(), 404, "or the photo");
+    await stranger.goto(`${BASE}/tutor/assignments/work/${submission.id}`);
+    await stranger.waitForURL(`${BASE}/home`);
+    await stranger.close();
+
+    // ---- The tutor marks it ----
+    await page.goto(`${BASE}/tutor/assignments`);
+    await page.getByRole("link", { name: /To mark 1/ }).click();
+    await page.getByRole("heading", { name: "Waiting for you" }).waitFor();
+    await page.getByRole("link", { name: /Willow Birch.*Sequences.*1 photo and typed answers/s }).waitFor();
+    await shot(page, "tutor-to-mark");
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("link", { name: /Willow Birch.*Sequences/s }).click();
+    await page.getByRole("heading", { name: "Willow Birch", level: 1 }).waitFor();
+    await page.getByText(/handed in .* by Jasper Birch/).waitFor();
+    const picture = page.getByRole("img", { name: "Willow's work, page 1" });
+    assert.ok(await picture.evaluate((img) => new Promise((resolve) => { const ok = () => resolve(img.naturalWidth > 200); if (img.complete) ok(); else { img.onload = ok; img.onerror = () => resolve(false); } })), "the photo shows");
+    await page.getByText("I added one more each time").waitFor();
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Return to the family" }).click();
+    await page.getByText("Write a comment or give a mark before returning it.").waitFor();
+    await page.getByLabel("Mark", { exact: true }).fill("5");
+    await page.getByRole("button", { name: "Save, do not return yet" }).click();
+    await page.getByText(/fill in both boxes/).waitFor();
+    await page.getByLabel("Mark", { exact: true }).fill("5");
+    await page.getByLabel("Out of").fill("6");
+    await page.getByLabel("Written feedback for Willow").fill("Well done, Willow. Five right, and your explanation for number 6 is exactly how to think about it.\nLook again at number 3: each number is doubled, so after 24 comes 48. You wrote that, so check how you copied it next time.");
+    await page.getByRole("button", { name: "Save, do not return yet" }).click();
+    await page.getByText("Saved. The family cannot see it until you return it.").waitFor();
+    await shot(page, "tutor-mark-work");
+    // Saved but not returned: the family still sees nothing of it.
+    await family.reload();
+    await family.getByRole("heading", { name: "Handed in", exact: true }).waitFor();
+    assert.equal(await family.getByText("out of 6").count(), 0);
+    assert.equal(await family.getByText("Well done, Willow").count(), 0);
+
+    // The marking screen on a phone.
+    await tutorPhone.addCookies(await page.context().cookies());
+    const small = await tutorPhone.newPage();
+    await small.goto(`${BASE}/tutor/assignments/work/${submission.id}`);
+    await small.getByRole("heading", { name: "Your feedback" }).waitFor();
+    assert.equal(await small.getByLabel("Out of").inputValue(), "6", "the saved draft is there");
+    await small.waitForLoadState("networkidle");
+    await narrow(small, "marking work");
+    await tall(small, "tutor-mark-work");
+    await small.close();
+
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Return to the family" }).click();
+    await page.getByText("Returned. The family can now see your feedback on their home screen.").waitFor();
+    await page.getByRole("heading", { name: "Marked and returned" }).waitFor();
+    await page.getByText(/Returned .* 5 out of 6/).waitFor();
+    await page.getByText("You are up to date. Nothing is waiting to be marked.").waitFor();
+    await shot(page, "tutor-work-returned");
+
+    // ---- The family sees the mark and the comment ----
+    await family.reload();
+    await family.getByRole("heading", { name: "Marked by your tutor" }).waitFor();
+    await family.getByText("out of 6").waitFor();
+    await family.getByText("Well done, Willow. Five right").waitFor();
+    await narrow(family, "feedback");
+    await tall(family, "family-work-feedback");
+    await family.goto(`${BASE}/home`);
+    await family.getByText("5 out of 6").waitFor();
+    await family.getByRole("link", { name: "See your tutor's feedback: Sequences" }).waitFor();
+    await tall(family, "family-work-home-marked");
+
+    // The student's own page shows it too.
+    await page.goto(`${BASE}/tutor/assignments?show=sent`);
+    await page.getByText("Show who has opened it").first().click();
+    await page.getByRole("link", { name: "Returned, 5 out of 6" }).waitFor();
+
+    // ---- Taking the feedback back, and asking for it to be done again ----
+    await page.goto(`${BASE}/tutor/assignments/work/${submission.id}`);
+    await page.getByText(/Returned to the family/).waitFor();
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Take the feedback back" }).click();
+    await page.getByRole("button", { name: "Yes, take it back" }).click();
+    await page.getByRole("button", { name: "Return to the family" }).waitFor();
+    await family.goto(`${BASE}/home/work/${given.id}`);
+    await family.getByRole("heading", { name: "Handed in", exact: true }).waitFor();
+    assert.equal(await family.getByText("out of 6").count(), 0, "taken back: hidden again");
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Ask Willow to do it again" }).click();
+    await page.getByRole("button", { name: "Yes, ask again" }).click();
+    await page.waitForURL(/show=mark/);
+    await page.getByRole("heading", { name: "Nothing handed in yet" }).waitFor();
+    await family.reload();
+    await family.getByRole("heading", { name: "How to hand it in" }).waitFor();
+    await family.getByRole("link", { name: /Page 1/ }).waitFor();
+    assert.match(await family.getByLabel("Or type the answers here").inputValue(), /I added one more each time/, "their work is kept for the second go");
+
+    // Taking the worksheet back removes the photo from storage as well.
+    const { data: upload } = await supabase.from("work_uploads").select("file_path").eq("submission_id", submission.id).single();
+    await page.goto(`${BASE}/tutor/assignments?show=sent`);
+    await page.getByText("Show who has opened it").first().click();
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Take Sequences back from Willow Birch" }).click();
+    await page.getByRole("button", { name: "Take Sequences back from Willow Birch" }).waitFor({ state: "detached" });
+    const { data: left } = await supabase.storage.from("work-uploads").list(upload.file_path.split("/").slice(0, 2).join("/"));
+    assert.deepEqual(left, [], "the stored photo is gone");
+    assert.deepEqual(problems, []);
+  } finally {
+    await phone.close();
+    await other.close();
+    await tutorPhone.close();
     await tidy();
   }
 }

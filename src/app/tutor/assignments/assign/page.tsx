@@ -30,7 +30,7 @@ export default async function AssignPage({ searchParams }: { searchParams: Promi
       <AssignForm
         base={base}
         nouns={kind === "video" ? ["video", "videos"] : ["worksheet", many]}
-        items={items.map((item) => ({ id: item.id, title: item.title, fileName: item.fileName, sizeBytes: item.sizeBytes, durationSeconds: item.durationSeconds }))} students={picker.students} groups={picker.groups} holdings={holdings} today={todayInUK()} />
+        items={items.map((item) => ({ id: item.id, title: item.title, fileName: item.fileName, sizeBytes: item.sizeBytes, durationSeconds: item.durationSeconds }))} students={picker.students} groups={picker.groups} holdings={holdings} today={todayInUK()} canHandIn={kind === "document"} />
     </>
   );
 }
