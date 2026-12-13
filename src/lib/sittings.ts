@@ -113,14 +113,18 @@ async function build(supabase: Awaited<ReturnType<typeof createClient>>, row: Si
   const attempt = one(row.test_attempts);
   let questions: SittingQuestion[] = [];
   let photos: SheetPhoto[] = [];
+  // A comment the tutor has written but not released yet. Only she can read it.
+  let draftComment = "";
 
   if (attempt) {
-    const [questionRows, responses, marks, uploads] = await Promise.all([
+    const [questionRows, responses, marks, uploads, draft] = await Promise.all([
       supabase.from("test_questions").select("id, position, kind, prompt, options, marks, test_answer_keys(correct_option, accepted, mark_scheme)").eq("test_id", row.test_id).order("position"),
       supabase.from("test_responses").select("question_id, answer, choice").eq("attempt_id", attempt.id),
       supabase.from("test_marks").select("question_id, awarded, auto, comment").eq("attempt_id", attempt.id),
       supabase.from("test_uploads").select("id, file_name, mime_type").eq("attempt_id", attempt.id).order("created_at"),
+      supabase.from("test_comment_drafts").select("comment").eq("attempt_id", attempt.id).maybeSingle(),
     ]);
+    draftComment = draft.data?.comment ?? "";
     type Key = { correct_option: number | null; accepted: string[]; mark_scheme: string | null };
     type QuestionRow = { id: string; kind: QuestionKind; prompt: string; options: unknown; marks: number; test_answer_keys: One<Key> };
     questions = ((questionRows.data ?? []) as unknown as QuestionRow[]).map((question) => {
@@ -168,7 +172,7 @@ async function build(supabase: Awaited<ReturnType<typeof createClient>>, row: Si
           markedAt: attempt.marked_at,
           score: attempt.score,
           outOf: attempt.out_of,
-          feedback: attempt.feedback ?? "",
+          feedback: attempt.feedback ?? draftComment,
         }
       : null,
     questions,

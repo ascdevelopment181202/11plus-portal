@@ -709,3 +709,31 @@ test("invoices: a family sees only its own, only once sent, and can change nothi
     await tutor.from("invoices").delete().eq("id", invoice.id);
   }
 });
+
+test("data protection tools and unreleased test comments are the tutor's alone", async () => {
+  const tutor = await signedIn("tutor@sample.example");
+  const hazel = await signedIn("hazel.oakley@sample.example");
+  for (const table of ["portal_settings", "data_actions", "test_comment_drafts"]) {
+    assert.deepEqual((await hazel.from(table).select("*")).data, [], `${table} is not readable by a family`);
+  }
+  await hazel.from("portal_settings").update({ keep_leavers_months: 1 }).eq("id", true);
+  assert.notEqual((await tutor.from("portal_settings").select("keep_leavers_months").single()).data.keep_leavers_months, 1);
+  assert.ok((await hazel.from("data_actions").insert({ action: "delete", detail: "x" })).error);
+  // The log can be added to by the tutor, but never changed or removed, even by her login.
+  const { data: entry } = await tutor.from("data_actions").insert({ action: "export", detail: "Security test entry" }).select("id").single();
+  await tutor.from("data_actions").update({ detail: "changed" }).eq("id", entry.id);
+  await tutor.from("data_actions").delete().eq("id", entry.id);
+  assert.equal((await tutor.from("data_actions").select("detail").eq("id", entry.id).single()).data.detail, "Security test entry");
+
+  // A sitting cannot carry a comment until its result is released, so a family can never read one early.
+  const t = await temporaryTest(tutor, { allowOnScreen: false });
+  try {
+    const { data: attempt } = await hazel.from("test_attempts").insert({ assignment_id: t.assignmentId, test_id: t.testId, student_id: t.studentId, mode: "paper", minutes: 10 }).select("id").single();
+    assert.ok((await tutor.from("test_attempts").update({ feedback: "Not released yet" }).eq("id", attempt.id)).error, "the database refuses a comment on an unreleased sitting");
+    assert.equal((await tutor.from("test_comment_drafts").insert({ attempt_id: attempt.id, comment: "Draft thoughts" })).error, null);
+    assert.deepEqual((await hazel.from("test_comment_drafts").select("comment").eq("attempt_id", attempt.id)).data, []);
+    assert.equal((await hazel.from("test_attempts").select("feedback").eq("id", attempt.id).single()).data.feedback, null);
+  } finally {
+    await t.remove();
+  }
+});

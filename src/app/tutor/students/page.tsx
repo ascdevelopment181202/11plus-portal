@@ -8,8 +8,9 @@ import { StudentList } from "./student-list";
 
 export const metadata: Metadata = { title: "Students" };
 
-export default async function StudentsPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
-  const showingLeft = (await searchParams).show === "left";
+export default async function StudentsPage({ searchParams }: { searchParams: Promise<{ show?: string; deleted?: string }> }) {
+  const { show, deleted } = await searchParams;
+  const showingLeft = show === "left";
   const [user, students, counts] = await Promise.all([
     getCurrentUser(),
     listStudentsForTutor(showingLeft ? "left" : "current"),
@@ -53,6 +54,12 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
           Ex-students <span className={badge}>{counts.left}</span>
         </Link>
       </nav>
+
+      {deleted === "1" ? (
+        <p role="status" className="mb-4 rounded-(--radius-control) bg-pen-tint px-4 py-3 font-semibold text-pen-dark">
+          That family&apos;s records have been deleted for good. A note that this was done is kept in Settings, without the child&apos;s name.
+        </p>
+      ) : null}
 
       {students.length > 0 ? (
         <StudentList key={showingLeft ? "left" : "current"} students={students} left={showingLeft} />

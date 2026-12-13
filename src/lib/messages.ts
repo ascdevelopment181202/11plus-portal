@@ -46,12 +46,22 @@ function familyOf(row: RecipientRow): string[] {
   return [...(student.user_id ? [student.user_id] : []), ...student.student_parents.map((link) => link.parent_id)];
 }
 
-/** Every message the tutor has sent, newest first, with how many students it went to and how many have opened it. */
+/**
+ * The tutor's sent messages, newest first (the latest 200), with how many students each went to
+ * and how many have opened it. Who belongs to which family is fetched once, not once per
+ * recipient, which keeps this quick when every message goes to every student.
+ */
 export async function listMessagesForTutor(): Promise<MessageSummary[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase.from("messages").select(TUTOR_COLUMNS).order("created_at", { ascending: false }).limit(200);
-  if (error) throw new Error(`Could not load messages: ${error.message}`);
-  return (data as unknown as MessageRow[]).map((row) => {
+  const [messages, students] = await Promise.all([
+    supabase.from("messages").select("id, subject, body, created_at, message_recipients(student_id), message_reads(user_id)").order("created_at", { ascending: false }).limit(200),
+    supabase.from("students").select("id, user_id, student_parents(parent_id)"),
+  ]);
+  if (messages.error || students.error) throw new Error(`Could not load messages: ${(messages.error ?? students.error)!.message}`);
+  const family = new Map<string, string[]>();
+  for (const student of students.data) family.set(student.id, [...(student.user_id ? [student.user_id] : []), ...(student.student_parents as { parent_id: string }[]).map((link) => link.parent_id)]);
+  type Row = { id: string; subject: string; body: string; created_at: string; message_recipients: { student_id: string }[]; message_reads: { user_id: string }[] };
+  return (messages.data as unknown as Row[]).map((row) => {
     const readers = new Set(row.message_reads.map((read) => read.user_id));
     return {
       id: row.id,
@@ -59,7 +69,7 @@ export async function listMessagesForTutor(): Promise<MessageSummary[]> {
       body: row.body,
       createdAt: row.created_at,
       recipients: row.message_recipients.length,
-      opened: row.message_recipients.filter((recipient) => familyOf(recipient).some((id) => readers.has(id))).length,
+      opened: row.message_recipients.filter((recipient) => (family.get(recipient.student_id) ?? []).some((id) => readers.has(id))).length,
     };
   });
 }

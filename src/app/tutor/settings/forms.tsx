@@ -1,12 +1,15 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { Landmark, PoundSterling } from "lucide-react";
+import Link from "next/link";
+import { Landmark, PoundSterling, ShieldCheck } from "lucide-react";
 import { ConfirmButton } from "@/components/confirm-button";
-import { longDayName } from "@/lib/dates";
+import { longDayName, stampUK } from "@/lib/dates";
+import type { Retention } from "@/lib/family-record";
 import type { BusinessDetails } from "@/lib/invoices";
 import { pounds, type Price } from "@/lib/money";
 import { addPrice, removePrice, saveBusinessDetails, type InvoiceActionResult } from "../invoices/actions";
+import { saveRetention } from "../students/data-actions";
 
 const label = "mb-1.5 block font-semibold";
 
@@ -127,6 +130,75 @@ export function PricePanel({ prices, currentId, today }: { prices: (Price & { id
         </button>
       </form>
       <Outcome state={state} />
+    </section>
+  );
+}
+
+/** How long ex-students' records are kept, who is now past that, and the log of exports and deletions. */
+export function RetentionPanel({ retention }: { retention: Retention }) {
+  const [state, action, pending] = useActionState<InvoiceActionResult, FormData>(saveRetention, {});
+  const [months, setMonths] = useState(String(retention.months));
+
+  return (
+    <section aria-labelledby="retention-heading" className="glass rounded-(--radius-panel) p-5 sm:p-6 xl:col-span-2">
+      <h2 id="retention-heading" className="flex items-center gap-2.5 text-[1.25rem]">
+        <ShieldCheck aria-hidden="true" className="size-5 text-pen-dark" />
+        Keeping and deleting records
+      </h2>
+      <p className="mt-1 max-w-[75ch] text-[0.95rem] text-ink-soft">
+        When a student leaves, the family loses access at once and their records are kept in case they return. After the time you set here, the portal reminds you to delete them. Nothing is ever deleted without you pressing the button.
+      </p>
+
+      <div className="mt-4 grid gap-5 xl:grid-cols-2 xl:items-start">
+        <div>
+          <form action={action} className="flex flex-wrap items-end gap-3">
+            <div>
+              <label htmlFor="keep-months" className={label}>Keep an ex-student&apos;s records for</label>
+              <div className="flex items-center gap-2.5">
+                <input id="keep-months" name="months" type="number" inputMode="numeric" min={1} max={84} required value={months} onChange={(event) => setMonths(event.target.value)} className="field w-24! text-center font-bold tabular-nums" />
+                <span className="font-semibold text-ink-soft">months after they leave</span>
+              </div>
+            </div>
+            {months !== String(retention.months) ? (
+              <button type="submit" disabled={pending} className="inline-flex h-13 items-center rounded-(--radius-control) bg-pen px-5 font-semibold text-white hover:bg-pen-dark disabled:opacity-60">
+                {pending ? "Saving" : "Save"}
+              </button>
+            ) : null}
+          </form>
+          <Outcome state={state} />
+
+          <h3 className="mt-5 text-[1.02rem]">Past that time now</h3>
+          {retention.overdue.length === 0 ? (
+            <p className="mt-1 text-ink-soft">Nobody. There is nothing you need to delete.</p>
+          ) : (
+            <ul className="mt-2 grid gap-1.5">
+              {retention.overdue.map((student) => (
+                <li key={student.id}>
+                  <Link href={`/tutor/students/${student.id}`} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 rounded-(--radius-card) bg-[#fff6d6] px-4 py-3 hover:bg-[#ffefb5]">
+                    <span className="font-bold">{student.name}</span>
+                    <span className="text-[0.92rem]">left {stampUK(student.leftAt).split(",")[0]} {student.leftAt.slice(0, 4)} · open to review and delete</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div>
+          <h3 className="text-[1.02rem]">Record of copies given and records deleted</h3>
+          {retention.log.length === 0 ? (
+            <p className="mt-1 text-ink-soft">Nothing yet. Each time you download a family&apos;s records or delete them, it is noted here with the date.</p>
+          ) : (
+            <ul className="mt-2 grid gap-1.5">
+              {retention.log.map((entry, index) => (
+                <li key={index} className="rounded-(--radius-card) bg-white/55 px-4 py-2.5 text-[0.95rem]">
+                  <span className="font-semibold">{stampUK(entry.at)}</span> <span className="text-ink-soft">{entry.detail}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
     </section>
   );
 }

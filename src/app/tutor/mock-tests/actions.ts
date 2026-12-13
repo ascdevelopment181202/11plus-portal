@@ -229,10 +229,16 @@ export async function saveMarking(attemptId: string, payload: MarkingPayload): P
     .update(
       payload.release
         ? { feedback, marked_at: new Date().toISOString(), score: rows.reduce((sum, row) => sum + row.awarded, 0), out_of: questions.reduce((sum, question) => sum + question.marks, 0) }
-        : { feedback, marked_at: null, score: null, out_of: null },
+        : { feedback: null, marked_at: null, score: null, out_of: null },
     )
     .eq("id", attemptId);
   if (attemptError) return { error: "The marking could not be saved. Please try again." };
+  // Until the result is released, her overall comment is kept where only she can read it.
+  const { error: draftError } =
+    payload.release || !feedback
+      ? await supabase.from("test_comment_drafts").delete().eq("attempt_id", attemptId)
+      : await supabase.from("test_comment_drafts").upsert({ attempt_id: attemptId, comment: feedback, updated_at: new Date().toISOString() }, { onConflict: "attempt_id" });
+  if (draftError) return { error: "Your comment could not be saved. Please try again." };
 
   revalidatePath("/tutor/mock-tests");
   return { notice: payload.release ? "Result released. The family can see it now." : "Marks saved. The family cannot see them yet." };

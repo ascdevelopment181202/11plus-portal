@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/empty-state";
 import { AssignmentsPreview, VideosPreview } from "@/components/section-previews";
 import { longDayName, shortDay, stampUK } from "@/lib/dates";
 import { KINDS, type ResourceKind } from "@/lib/files";
-import { getLibrary, listSends, type Send, type SendRow } from "@/lib/library";
+import { countSends, getLibrary, listSends, RECENT_SEND_DAYS, type Send, type SendRow } from "@/lib/library";
 import { listHandedIn, type MarkingRow } from "@/lib/work";
 import { stopRepeat, takeBack } from "./actions";
 import { LibraryPanel } from "./library-panel";
@@ -18,7 +18,7 @@ const SEEN = { document: { past: "opened", by: "Opened by", not: "Not opened yet
  * A whole library section: the Assignments screen (worksheets) and the Videos screen are the
  * same thing for two kinds of item, so they share this.
  */
-export function LibrarySection({ kind, title, lead, show, given, returned }: { kind: ResourceKind; title: string; lead: string; show?: string; given?: string; returned?: boolean }) {
+export function LibrarySection({ kind, title, lead, show, given, returned, older }: { kind: ResourceKind; title: string; lead: string; show?: string; given?: string; returned?: boolean; older?: boolean }) {
   const view: View = show === "sent" ? "sent" : show === "mark" && kind === "document" ? "mark" : "library";
   return (
     <>
@@ -38,7 +38,7 @@ export function LibrarySection({ kind, title, lead, show, given, returned }: { k
           </div>
         }
       >
-        <Lists kind={kind} view={view} given={given} justReturned={Boolean(returned)} />
+        <Lists kind={kind} view={view} given={given} justReturned={Boolean(returned)} older={Boolean(older)} />
       </Suspense>
     </>
   );
@@ -46,10 +46,17 @@ export function LibrarySection({ kind, title, lead, show, given, returned }: { k
 
 type View = "library" | "sent" | "mark";
 
-async function Lists({ kind, view, given, justReturned }: { kind: ResourceKind; view: View; given?: string; justReturned: boolean }) {
-  // Only worksheets are handed back, so only the Assignments screen has a "To mark" list.
-  const [{ items, folders }, sends, handedIn] = await Promise.all([getLibrary(kind), listSends(kind), kind === "document" ? listHandedIn() : null]);
+async function Lists({ kind, view, given, justReturned, older }: { kind: ResourceKind; view: View; given?: string; justReturned: boolean; older: boolean }) {
   const showingSent = view === "sent";
+  // Each tab fetches only what it shows; the numbers on the other tabs are quick counts.
+  // Only worksheets are handed back, so only the Assignments screen has a "To mark" list.
+  const [library, sends, sendCount, handedIn] = await Promise.all([
+    getLibrary(kind),
+    showingSent ? listSends(kind, older) : null,
+    countSends(kind),
+    kind === "document" ? listHandedIn() : null,
+  ]);
+  const { items, folders } = library;
   const { base, one, many } = KINDS[kind];
   const tab = (active: boolean) =>
     `inline-flex h-11 items-center gap-2 rounded-full px-5 font-semibold whitespace-nowrap transition-colors ${
@@ -65,7 +72,7 @@ async function Lists({ kind, view, given, justReturned }: { kind: ResourceKind; 
           Library <span className={badge}>{items.length}</span>
         </Link>
         <Link href={`${base}?show=sent`} aria-current={showingSent ? "page" : undefined} className={tab(showingSent)}>
-          Given to students <span className={badge}>{sends.length}</span>
+          Given to students <span className={badge}>{sendCount}</span>
         </Link>
         {handedIn ? (
           <Link href={`${base}?show=mark`} aria-current={view === "mark" ? "page" : undefined} className={tab(view === "mark")}>
@@ -86,18 +93,28 @@ async function Lists({ kind, view, given, justReturned }: { kind: ResourceKind; 
               {repeats ? `, ${repeats} times. Each one appears on its date.` : "."}
             </p>
           ) : null}
-          {sends.length === 0 ? (
+          {!sends || sendCount === 0 ? (
             <EmptyState icon={kind === "video" ? PlayCircle : FileText} title="Nothing given out yet" preview={kind === "video" ? <VideosPreview /> : <AssignmentsPreview />}>
               <p>
                 Tick {many} in the library and press &ldquo;Give to students&rdquo;. You will see here exactly who received each one and who has {SEEN[kind].past} it.
               </p>
             </EmptyState>
           ) : (
-            <ul className="grid gap-3">
-              {sends.map((send) => (
-                <SendCard key={send.batchId} send={send} kind={kind} />
-              ))}
-            </ul>
+            <>
+              <ul className="grid gap-3">
+                {sends.map((send) => (
+                  <SendCard key={send.batchId} send={send} kind={kind} />
+                ))}
+              </ul>
+              {older ? null : sends.length < sendCount ? (
+                <p className="mt-4 px-1 text-ink-soft">
+                  Showing the last {RECENT_SEND_DAYS / 7} weeks and anything still to come: {sends.length} of {sendCount}.{" "}
+                  <Link href={`${base}?show=sent&older=1`} className="font-semibold text-pen-dark hover:underline">
+                    Show everything from the start
+                  </Link>
+                </p>
+              ) : null}
+            </>
           )}
         </>
       )}

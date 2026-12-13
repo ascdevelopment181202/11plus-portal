@@ -12,6 +12,7 @@ import { listUpcomingLessons } from "@/lib/schedule";
 import { getStudentProfile } from "@/lib/students";
 import { setStudentStatus } from "../actions";
 import { ChildLoginPanel, ParentsPanel } from "./panels";
+import { RecordsPanel } from "./records-panel";
 
 export const metadata: Metadata = { title: "Student" };
 
@@ -108,6 +109,8 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
         <GivenList heading={`Worksheets given to ${firstName}`} entries={worksheets} video={false} />
         <GivenList heading={`Videos given to ${firstName}`} entries={videos} video />
       </section>
+
+      <RecordsPanel studentId={student.id} fullName={student.fullName} left={left} />
     </>
   );
 }

@@ -1,5 +1,5 @@
 import "server-only";
-import { todayInUK } from "@/lib/dates";
+import { addDays, todayInUK } from "@/lib/dates";
 import type { ResourceKind } from "@/lib/files";
 import { createClient } from "@/lib/supabase/server";
 import { SUBMISSION_SUMMARY, summarise, type SubmissionSummaryRow, type WorkSummary } from "@/lib/work";
@@ -182,12 +182,41 @@ const toSendRow = (row: AssignmentRow, names: Map<string, string>, today = today
   work: row.hand_in ? summarise(row.work_submissions) : null,
 });
 
-/** Everything of one kind the tutor has given out, newest send first. */
-export async function listSends(kind: ResourceKind): Promise<Send[]> {
+/** How far back the "Given to students" list goes unless she asks for everything. */
+export const RECENT_SEND_DAYS = 56;
+
+/** How many times work of one kind has been given out, in all. One quick count in the database. */
+export async function countSends(kind: ResourceKind): Promise<number> {
   const supabase = await createClient();
-  const { data, error } = await supabase.from("assignments").select(ASSIGNMENT_COLUMNS).order("assigned_at", { ascending: false }).limit(3000);
-  if (error) throw new Error(`Could not load what has been sent: ${error.message}`);
-  const rows = (data as unknown as AssignmentRow[]).filter((row) => one(row.library_items)?.kind === kind);
+  const { data, error } = await supabase.rpc("count_sends", { p_kind: kind });
+  if (error) throw new Error(`Could not count what has been sent: ${error.message}`);
+  return data ?? 0;
+}
+
+/**
+ * What the tutor has given out of one kind, newest send first. By default this is the last
+ * eight weeks plus anything still to come, which keeps the screen quick after years of use;
+ * pass everything = true for the whole history.
+ */
+export async function listSends(kind: ResourceKind, everything = false): Promise<Send[]> {
+  const supabase = await createClient();
+  const since = addDays(todayInUK(), -RECENT_SEND_DAYS);
+  // The database hands back at most 1,000 rows at a time, so a long list is read in pages.
+  const rows: AssignmentRow[] = [];
+  for (let from = 0; ; from += 1000) {
+    let query = supabase
+      .from("assignments")
+      .select(ASSIGNMENT_COLUMNS.replace("library_items(", "library_items!inner("))
+      .eq("library_items.kind", kind)
+      .order("assigned_at", { ascending: false })
+      .order("id")
+      .range(from, from + 999);
+    if (!everything) query = query.gte("available_on", since);
+    const { data, error } = await query;
+    if (error) throw new Error(`Could not load what has been sent: ${error.message}`);
+    rows.push(...(data as unknown as AssignmentRow[]));
+    if (data.length < 1000 || rows.length >= 20000) break;
+  }
   const names = await namesOf(supabase, rows);
 
   const sends = new Map<string, Send>();

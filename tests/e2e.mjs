@@ -191,9 +191,11 @@ async function run(label, size) {
     if (label === "desktop") await testWalkthrough(page, shot);
     if (label === "desktop") await sittingWalkthrough(browser, page, shot);
 
-    // Invoices and the settings behind them.
-    if (label === "desktop") await invoiceWalkthrough(browser, page, shot);
-    else {
+    // Invoices and the settings behind them, then the data protection tools.
+    if (label === "desktop") {
+      await invoiceWalkthrough(browser, page, shot);
+      await dataWalkthrough(browser, page, shot);
+    } else {
       await page.goto(`${BASE}/tutor/invoices?month=2027-01`);
       await page.getByRole("heading", { name: "January 2027" }).waitFor();
       await page.getByText(/students have lessons and no invoice yet/).waitFor();
@@ -1438,6 +1440,107 @@ async function invoiceWalkthrough(browser, page, shot) {
     await phone.close();
     await other.close();
     await tidy();
+  }
+}
+
+/**
+ * Data protection tools: see and download everything held about a family, the reminder once
+ * an ex-student's records are older than the time set, and deleting a family for good (only
+ * after they have left, only by typing the name), which removes records, photos and logins.
+ */
+async function dataWalkthrough(browser, page, shot) {
+  const supabase = await asTutor();
+  const stamp = Date.now().toString(36);
+  const name = `Departed Sample ${stamp}`;
+  const email = `departed.${stamp}@sample.example`;
+  const other = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-GB" });
+  let studentId;
+  try {
+    // A made-up family with a parent login, a lesson and a sent invoice.
+    const { data: student } = await supabase.from("students").insert({ full_name: name, year_group: "Year 5", notes: "Sample notes for the data test." }).select("id").single();
+    studentId = student.id;
+    const made = await supabase.functions.invoke("manage-logins", { body: { action: "create_parent", studentId, fullName: "Parent Sample", email, phone: "+44 7700 900155" } });
+    assert.ok(made.data?.userId, "parent login created");
+    await supabase.from("lessons").insert({ student_id: studentId, day: "2031-05-05", start_hour: 9, status: "confirmed" });
+    const { data: invoice } = await supabase.from("invoices").insert({ student_id: studentId, month: "2031-05-01", number: `DATA-${stamp}`, status: "sent", bill_to_name: `Parents of ${name}` }).select("id").single();
+    await supabase.from("invoices").update({ status: "draft" }).eq("id", invoice.id);
+    await supabase.from("invoice_lines").insert({ invoice_id: invoice.id, description: "11 Plus 05/05/2031", unit_pence: 3500, lesson_day: "2031-05-05" });
+    await supabase.from("invoices").update({ status: "sent" }).eq("id", invoice.id);
+
+    // ---- Everything held, on one page and as a file ----
+    await page.goto(`${BASE}/tutor/students/${studentId}`);
+    await page.getByRole("heading", { name: "This family's records" }).waitFor();
+    await page.getByText("Records can be deleted once Departed has left.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Delete all records for good" }).count(), 0, "a current student cannot be deleted");
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("link", { name: "See everything held" }).click();
+    await page.getByRole("heading", { name: `Everything held about ${name}`, level: 1 }).waitFor();
+    for (const expected of [email, "+44 7700 900155", "Sample notes for the data test.", "Monday 5 May 2031, 9:00am", "11 Plus 05/05/2031: 1 at £35.00", `DATA-${stamp}`]) await page.getByText(expected, { exact: false }).first().waitFor();
+    await shot(page, "tutor-family-record");
+    const file = await page.request.get(`${BASE}/tutor/students/${studentId}/export`);
+    assert.equal(file.status(), 200);
+    assert.match(file.headers()["content-disposition"], /attachment; filename="Departed-Sample-.*-records-\d{4}-\d\d-\d\d\.json"/);
+    const record = await file.json();
+    assert.equal(record.student.name, name);
+    assert.deepEqual(record.parents, [{ name: "Parent Sample", email, mobile: "+44 7700 900155" }]);
+    assert.equal(record.lessons.length, 1);
+    assert.equal(record.invoices[0].totalPence, 3500);
+    // Nobody but the tutor can fetch it.
+    const stranger = await other.newPage();
+    await signIn(stranger, "hazel.oakley@sample.example");
+    await stranger.waitForURL(`${BASE}/home`);
+    assert.equal((await stranger.request.get(`${BASE}/tutor/students/${studentId}/export`)).status(), 404, "a parent cannot download anyone's records");
+    await stranger.goto(`${BASE}/tutor/students/${studentId}/record`);
+    await stranger.waitForURL(`${BASE}/home`);
+    await stranger.close();
+
+    // ---- Left two years ago: Settings reminds her. Changing the time changes the list. ----
+    await supabase.from("students").update({ status: "left", left_at: new Date(Date.now() - 730 * 86_400_000).toISOString() }).eq("id", studentId);
+    await page.goto(`${BASE}/tutor/settings`);
+    await page.getByRole("heading", { name: "Keeping and deleting records" }).waitFor();
+    await page.getByRole("link", { name: new RegExp(`${name}.*open to review and delete`) }).waitFor();
+    await page.getByText(/A copy of the records for Departed Sample/).first().waitFor();
+    await page.getByRole("heading", { name: "Keeping and deleting records" }).scrollIntoViewIfNeeded();
+    await shot(page, "tutor-settings-retention");
+    await page.waitForLoadState("networkidle");
+    await page.getByLabel("Keep an ex-student's records for").fill("36");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("link", { name: new RegExp(name) }).waitFor({ state: "detached" });
+    await page.getByLabel("Keep an ex-student's records for").fill("12");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("link", { name: new RegExp(name) }).waitFor();
+
+    // ---- Deleting for good: the name must be typed ----
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("link", { name: new RegExp(name) }).click();
+    await page.getByRole("heading", { name, level: 1 }).waitFor();
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Delete all records for good" }).click();
+    const confirm = page.getByRole("button", { name: "Delete for good" });
+    assert.ok(await confirm.isDisabled(), "nothing happens until the name is typed");
+    await page.getByLabel(`To confirm, type ${name}`).fill("Departed");
+    assert.ok(await confirm.isDisabled());
+    await page.getByLabel(`To confirm, type ${name}`).fill(name);
+    await page.locator("form", { hasText: "Delete everything about" }).scrollIntoViewIfNeeded();
+    await shot(page, "tutor-delete-family");
+    await confirm.click();
+    await page.getByText("That family's records have been deleted for good.", { exact: false }).waitFor();
+    assert.deepEqual((await supabase.from("students").select("id").eq("id", studentId)).data, [], "the student is gone");
+    assert.deepEqual((await supabase.from("profiles").select("id").eq("email", email)).data, [], "the parent's login is gone");
+    assert.deepEqual((await supabase.from("invoices").select("id").eq("id", invoice.id)).data, [], "the invoice is gone");
+    assert.deepEqual((await supabase.from("lessons").select("id").eq("day", "2031-05-05")).data, [], "the lesson is gone");
+    const { data: log } = await supabase.from("data_actions").select("action, detail").order("created_at", { ascending: false }).limit(1);
+    assert.equal(log[0].action, "delete");
+    assert.ok(!log[0].detail.includes("Departed"), "the note of the deletion does not name the child");
+    studentId = null;
+  } finally {
+    await other.close();
+    await supabase.from("portal_settings").update({ keep_leavers_months: 12 }).eq("id", true);
+    if (studentId) {
+      const { data: links } = await supabase.from("student_parents").select("parent_id").eq("student_id", studentId);
+      for (const link of links ?? []) await supabase.functions.invoke("manage-logins", { body: { action: "remove_login", userId: link.parent_id, studentId } });
+      await supabase.from("students").delete().eq("id", studentId);
+    }
   }
 }
 

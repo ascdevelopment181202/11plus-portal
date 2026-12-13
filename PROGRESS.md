@@ -1,5 +1,143 @@
 # Progress log (newest first)
 
+## 13 Dec 2026: Days 11, 12, 13 and 14 in one session. DONE. The build is complete.
+
+Why four days at once: no build was kept on 10, 11 or 12 Dec, because the daily run could not write to
+the code repo. On 13 Dec the scheduled run stopped for the same reason and reported it. Ayush then said
+"just finish it", so days 11 to 14 were built in that one session. Two database changes from the lost
+runs were already applied (the hand-in tables, 10 Dec; security review fixes, 13 Dec, 01:08). Their
+exact SQL was recovered from the database's own migration record and is now in supabase/migrations, and
+the code was written to fit them.
+
+IMPORTANT, STILL TRUE AT THE END OF THE SESSION: this work is committed locally but could not be pushed
+from the session. See "Needed from Ayush".
+
+### Day 11: handing worksheets back, marking and feedback (paper first)
+
+Built
+- Giving a worksheet now asks "Do you want it handed back to you?": No (the default), Yes as a photo,
+  or Yes as a photo or typed. Videos are never handed back.
+- Family: a "To hand in" label and a "Hand it in" button on the worksheet. The hand-in page
+  (/home/work/<assignment>) has three steps: print it and do it by hand, add a photo of each finished
+  page (JPG, PNG, HEIC, WebP or PDF, 15 MB each, straight to private storage), hand in. Where the tutor
+  allowed typing there is a box that saves on leaving it and survives closing the page. Nothing can be
+  changed after handing in.
+- Tutor: a third tab on Assignments, "To mark", with a count. "Waiting for you" (oldest first) and
+  "Marked and returned". The marking screen (/tutor/assignments/work/<submission>) shows the photo and
+  typed answers beside a mark (optional, "5 out of 6") and written feedback. "Save, do not return yet"
+  keeps it private; "Return to the family" shows it. "Take the feedback back" hides it again. "Ask
+  <child> to do it again" removes the feedback and reopens the work, keeping their photos and typing.
+- "Given to students" and each student's page show where each hand-in has got to, with a link to mark.
+- Taking a worksheet back now removes any photos handed in for it from storage as well.
+- Database (supabase/migrations/20261210000001_work_hand_in.sql): assignments.hand_in and allow_typed;
+  work_submissions, work_uploads, work_feedback (kept apart so a family is shown nothing until it is
+  returned); hand_in_work() and reopen_work(); private bucket work-uploads.
+
+### Day 12: invoices
+
+Built
+- Invoices opens on next month. It shows who has lessons and no invoice yet, and warns about lessons
+  still marked with a question mark (left off until confirmed). "Prepare invoices for <month>" makes a
+  draft for every student with lessons going ahead: one line per lesson, "11 Plus dd/mm/yyyy", at the
+  price in force on that date. Crossed-out lessons are never charged. Pressing again never duplicates:
+  it brings drafts up to date and keeps lines added by hand.
+- One invoice (/tutor/invoices/<id>): shown in the layout of her own invoice (her details, INVOICE,
+  bill to "Parents of <child>" with year and email, number and date, bank details, lines, Thank you,
+  subtotal, tax rate 0, tax, total). On a draft she can change the number and date, edit or remove a
+  line, and add a line (a discount is a minus price). Send to the family, Mark as paid, Not paid after
+  all, Reopen to change it, Delete this draft. "Send all N drafts to families" on the month screen.
+- A sent invoice is fixed: the database refuses any change to its lines until she reopens it.
+- PDF (/invoices/<id>/pdf): a real A4 PDF in the same layout, made on the server with pdf-lib (the one
+  new dependency; no outside service). Open or download.
+- Families: parents see "Invoices for <child>'s lessons" on the home screen with the month, total and
+  To pay or Paid, and an invoice page with "Save as a PDF". A child's own login sees no invoices.
+- Settings is now real: "On your invoices" (name, address, account name, sort code, account number, a
+  line about paying) and "Price of a lesson" with "Change the price from a date". A lesson is charged
+  at the price in force on its date. An optional per-student price exists in the database
+  (students.price_pence) and is honoured, but has no screen yet, as planned.
+- Invoice numbers run YYYYMM-NN (202701-01) and are editable. The bill-to and business details are
+  copied onto each invoice, and refreshed at the moment of sending, so a sent invoice never changes.
+- Database: 20261213000002_invoices.sql (business_details, lesson_prices, invoices, invoice_lines,
+  sample January 2027 lessons and obviously made-up sample business details) and
+  20261213000003_invoices_parents_only.sql.
+
+### Day 13: data protection, security review, speed
+
+Built
+- Student page, "This family's records": "See everything held" (one printable page: child, parents,
+  lessons, messages, notices, work, tests, invoices), "Download as a data file" (JSON), and for an
+  ex-student "Delete all records for good", which needs the child's name typed. Deleting removes the
+  record and everything attached, the uploaded photos, and the logins (a parent with another child here
+  keeps theirs). A current student cannot be deleted.
+- Settings, "Keeping and deleting records": months to keep an ex-student's records (12 to start), the
+  list of families now past that time, and a log of every copy given and every deletion. Nothing is
+  deleted automatically. A deletion is logged without the child's name. The log cannot be edited.
+- docs/privacy-notice-draft.md, docs/data-map.md, docs/data-processors.md.
+- Security review of every rule (query in the note below): every table has row-level security; nothing
+  is granted to visitors; every rule is for signed-in people only; no public bucket; all definer
+  functions pin their search path; the only things a family can write are the eleven expected ones,
+  each covered by a test.
+- FOUND AND FIXED in the review: the tutor's overall comment on a mock test was saved on the sitting
+  while she was still marking, and a family can read its own sitting, so the comment could in principle
+  have been read through the database before release (the screens never showed it). Unreleased comments
+  now live in test_comment_drafts (tutor only) and the database refuses a comment on an unreleased
+  sitting (20261213000005_test_comment_drafts.sql).
+- Speed pass with a year of data for 50 students (2,800 lessons, 4,908 pieces of work, 100 messages to
+  everyone, 600 invoices; seeded, measured, removed). Before: Assignments 1.5 s, Messages 1.0 s, Videos
+  0.9 s by the menu. Fixed: each tab fetches only what it shows; counts are done in the database
+  (count_sends); "Given to students" shows the last eight weeks plus anything to come, with "Show
+  everything from the start"; the messages list no longer fetches every family once per recipient.
+  After: every menu change about 0.4 to 0.5 s, full page loads about 1.0 s. Also fixed: the old query
+  asked for 3,000 rows but the database returns 1,000 at most, so a long history would have been cut
+  short without warning; it is now read in pages.
+- tests/speed.mjs, tests/speed-seed.sql and tests/speed-clean.sql are kept so the check can be repeated.
+
+### Day 14: documentation and handover pack
+
+Written, in /docs (start at docs/README.md): system-overview.md, feature-guide.md, database.md,
+deployment.md (with the go-live checklist), admin-access.md (what access exists and where, no secrets),
+testing.md, migration-plan.md, handover.md, and the three data protection documents from day 13.
+
+Checks run (all at the end of the session, on the finished code)
+- Type check, lint, production build: pass.
+- Security rules test: 28 of 28 pass (3 new: handing work in; invoices; data protection tools and
+  unreleased comments).
+- Full end to end walkthrough at 1440x900 and 390x844: pass, no browser errors, no sideways scrolling.
+  New walkthroughs: handing in and marking (with a second family refused), invoices (sums checked:
+  Rowan 4 lessons 140.00, Willow 3 going ahead 105.00, Ash 3 with 1 crossed out 105.00; then a price of
+  40 from 15 Jan gives Ash 115.00), and the data tools (export, retention, delete by typed name).
+  Tutor menu changes: 115 to 196 ms on a computer, 99 to 182 ms on a phone.
+- Fixed in the walkthrough itself: it used a fixed "finish by" date (11 Dec) that had passed, so it
+  failed from 12 Dec whatever the code did. The date is now always five days ahead.
+- Supabase security advisor: 3 warnings that the hand-in functions run with definer rights (intended:
+  each checks the caller first), and the leaked password setting (below). Performance advisor: notes
+  only (unused indexes on empty tables; two rules per action on six tables, kept for readability).
+- Screenshots of the new screens reviewed at both sizes; three things tidied (button wrapping on
+  phones, the mark boxes, the draft line editor).
+
+Not done / notes
+- No per-student price screen (the database supports it).
+- Invoice PDFs use the built-in PDF typeface: a name with letters outside Western European prints "?"
+  in the PDF only. Embed a full font if that ever matters.
+- Invoices are not announced by a lesson-style notice; they appear on the family's home screen.
+- The data export is one JSON file and one printable page. Uploaded photos are counted in it, not
+  bundled with it.
+- Hosted deployment not checked: nothing could be pushed, so Vercel still serves day 10.
+- From 14 Dec: polish and fixes only, from FEEDBACK.md or notes here. Do not move real data.
+
+Needed from Ayush
+- PUSH THE CODE. The session could not write to GitHub. The commits (days 11 to 14) were handed over as
+  a git bundle. Until they are on main, the database is ahead of the hosted site.
+- Fix the scheduled task's repo access (add the repo with push in a new chat and recreate the task), or
+  pause the task: the build is complete.
+- THE REPO IS STILL PUBLIC: it was cloned without signing in on 13 Dec. Set it to private.
+- Tell the client the build is complete and whether anything about the dates needs saying.
+- Unchanged: video hosting decision; email sending service for notices; an address the client can
+  open; Supabase paid plan before go-live; leaked password protection setting.
+Needed from the client
+- How invoice numbers should run. Her real business and bank details go into Settings by her own hand
+  at go-live. Review of the privacy notice draft.
+
 ## 9 Dec 2026: Day 10, sitting mock tests, marking and results. DONE. Paper first.
 
 Changed from the original plan at the client's direction (8 and 9 Dec): the real exams are pen and

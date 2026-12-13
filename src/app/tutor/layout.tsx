@@ -14,13 +14,13 @@ export default function TutorLayout({ children }: { children: React.ReactNode })
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[18.5rem_minmax(0,1fr)]">
       {/* Phone: brand bar at the top. */}
-      <header className="flex items-center justify-between px-5 pt-4 lg:hidden">
+      <header className="flex items-center justify-between px-5 pt-4 lg:hidden print:hidden">
         <Brand />
         <SignOutButton compact />
       </header>
 
       {/* Computer: floating glass side panel. Phone: floating glass bar at the bottom. */}
-      <aside className="glass fixed inset-x-3 bottom-3 z-20 rounded-[22px] lg:sticky lg:inset-auto lg:top-4 lg:m-4 lg:mr-0 lg:flex lg:h-[calc(100dvh-2rem)] lg:flex-col lg:rounded-(--radius-panel) lg:p-4">
+      <aside className="glass fixed inset-x-3 bottom-3 z-20 rounded-[22px] print:hidden lg:sticky lg:inset-auto lg:top-4 lg:m-4 lg:mr-0 lg:flex lg:h-[calc(100dvh-2rem)] lg:flex-col lg:rounded-(--radius-panel) lg:p-4">
         <div className="hidden px-2 pt-2 pb-7 lg:block">
           <Brand note="Tutor portal" />
         </div>

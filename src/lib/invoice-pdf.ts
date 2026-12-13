@@ -9,7 +9,7 @@ const ukDate = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.sl
  * The built-in PDF typeface covers Western European letters only. Anything else (which would
  * otherwise stop the PDF being made) is shown as "?". The on-screen invoice shows every letter.
  */
-const printable = (text: string) => text.replace(/[^\x20-\x7E\xA0-\xFF€‘’“”–—•…]/g, "?");
+const printable = (text: string) => text.replace(/[^\x20-\x7E\xA0-\xFF\u20AC\u2018\u2019\u201C\u201D\u2013\u2014\u2022\u2026]/g, "?");
 
 const A4 = { width: 595.28, height: 841.89 };
 const MARGIN = 56;

@@ -4,7 +4,7 @@ The tuition portal for 11+ by Maithili, built and maintained by ASC Development.
 
 - `PLAN.md`: what is being built, in what order, and the standard it is held to.
 - `PROGRESS.md`: a dated log of what has been built and tested, newest first.
-- `docs/`: guides and technical documentation (completed on day 14).
+- `docs/`: the documentation and handover pack. Start with `docs/README.md`.
 
 ## How it is put together
 
@@ -35,5 +35,7 @@ npm run build
 npm run test:security          # needs DEMO_PASSWORD in .env.test.local
 npm run test:e2e               # run after `npm run build`; needs Google Chrome
 ```
+
+What each check covers, and how to set the demo password, is in `docs/testing.md`.
 
 Sample families only. No real student or parent details are stored until go-live.

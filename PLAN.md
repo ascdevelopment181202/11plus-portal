@@ -69,6 +69,16 @@ for the menu, cards and bars; deep ink text; one green for actions and the curre
 
 ## Client decisions so far
 
+- 13 Dec: no build ran on 10, 11 or 12 Dec. The daily run could not write to the code repo, so nothing it
+  did was kept, although two database changes it made stayed applied (the hand-in tables on 10 Dec and
+  security review fixes on 13 Dec). On Sun 13 Dec, at Ayush's instruction ("just finish it"), days 11 to
+  14 were all built in one session on top of that database. The build is therefore complete on its
+  planned final date. See PROGRESS.md for 13 Dec.
+- 13 Dec: invoices are for parents only. A child's own login does not see them, because they carry the
+  tutor's bank details.
+- 13 Dec: invoice numbers run YYYYMM-NN (202701-01) until she says how she wants them, and can be
+  edited on any draft.
+
 - 30 Nov: "Blank CC" was a typo for BCC. One send reaches many families and no family sees the others.
 - 30 Nov: lesson notifications must NOT go by email. She wants WhatsApp or text message. Day 4 therefore
   builds a notification queue and log with text message and WhatsApp as the channels, each behind a
