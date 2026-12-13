@@ -120,21 +120,3 @@ export function InvoicesPreview() {
     </div>
   );
 }
-
-export function SettingsPreview() {
-  return (
-    <div className="space-y-2.5">
-      {[true, false, true].map((on, i) => (
-        <div key={i} className={`flex items-center justify-between p-4 ${tile}`}>
-          <div className="space-y-2">
-            <div className={`${bar} w-40`} />
-            <div className={`${bar} w-56 max-w-full opacity-60`} />
-          </div>
-          <span className={`flex h-7 w-12 items-center rounded-full p-1 ${on ? "justify-end bg-pen" : "bg-ink/15"}`}>
-            <span className="size-5 rounded-full bg-white shadow" />
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}

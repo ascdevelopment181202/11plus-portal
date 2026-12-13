@@ -655,3 +655,57 @@ test("handing work in: only for work that was asked for back, private to the fam
     await tutor.storage.from("work-uploads").remove(paths);
   }
 });
+
+test("invoices: a family sees only its own, only once sent, and can change nothing; children see none", async () => {
+  const tutor = await signedIn("tutor@sample.example");
+  const hazel = await signedIn("hazel.oakley@sample.example");
+  const jasper = await signedIn("jasper.birch@sample.example");
+  const rowanLogin = await signedIn("rowan.oakley@portal-login.invalid");
+  const { data: rowan } = await tutor.from("students").select("id").eq("full_name", "Rowan Oakley").single();
+  const number = `TEST-${crypto.randomUUID().slice(0, 8)}`;
+  const { data: invoice, error } = await tutor.from("invoices").insert({ student_id: rowan.id, month: "2031-03-01", number, bill_to_name: "Parents of Rowan Oakley", sort_code: "00-00-00" }).select("id").single();
+  assert.equal(error, null);
+  try {
+    assert.equal((await tutor.from("invoice_lines").insert({ invoice_id: invoice.id, description: "11 Plus 03/03/2031", unit_pence: 3500, lesson_day: "2031-03-03" })).error, null);
+    assert.ok((await tutor.from("invoices").insert({ student_id: rowan.id, month: "2031-03-01", number: `${number}-B` })).error, "one invoice per student per month");
+
+    // A draft is the tutor's alone.
+    assert.deepEqual((await hazel.from("invoices").select("id").eq("id", invoice.id)).data, [], "a draft is hidden from the family");
+    assert.deepEqual((await hazel.from("invoice_lines").select("id").eq("invoice_id", invoice.id)).data, []);
+
+    // Sent: her family sees it, with its lines. Nobody else does, and not the child's own login.
+    await tutor.from("invoices").update({ status: "sent", sent_at: new Date().toISOString() }).eq("id", invoice.id);
+    assert.equal((await hazel.from("invoices").select("id").eq("id", invoice.id)).data.length, 1);
+    assert.equal((await hazel.from("invoice_lines").select("id").eq("invoice_id", invoice.id)).data.length, 1);
+    assert.deepEqual((await jasper.from("invoices").select("id").eq("id", invoice.id)).data, [], "another family sees nothing");
+    assert.deepEqual((await jasper.from("invoice_lines").select("id").eq("invoice_id", invoice.id)).data, []);
+    assert.deepEqual((await rowanLogin.from("invoices").select("id")).data, [], "a child's own login sees no invoices");
+    assert.deepEqual((await rowanLogin.from("invoice_lines").select("id")).data, []);
+
+    // A family can change nothing: not the status, not a line, and cannot remove it.
+    await hazel.from("invoices").update({ status: "paid" }).eq("id", invoice.id);
+    await hazel.from("invoice_lines").update({ unit_pence: 1 }).eq("invoice_id", invoice.id);
+    await hazel.from("invoice_lines").delete().eq("invoice_id", invoice.id);
+    await hazel.from("invoices").delete().eq("id", invoice.id);
+    assert.ok((await hazel.from("invoice_lines").insert({ invoice_id: invoice.id, description: "Refund", unit_pence: -3500 })).error);
+    assert.equal((await tutor.from("invoices").select("status").eq("id", invoice.id).single()).data.status, "sent");
+    assert.deepEqual((await tutor.from("invoice_lines").select("unit_pence").eq("invoice_id", invoice.id)).data, [{ unit_pence: 3500 }]);
+
+    // Once sent, even the tutor's login cannot alter the lines until she reopens it.
+    assert.ok((await tutor.from("invoice_lines").insert({ invoice_id: invoice.id, description: "Extra", unit_pence: 500 })).error, "no new lines on a sent invoice");
+    await tutor.from("invoice_lines").update({ unit_pence: 9999 }).eq("invoice_id", invoice.id);
+    assert.deepEqual((await tutor.from("invoice_lines").select("unit_pence").eq("invoice_id", invoice.id)).data, [{ unit_pence: 3500 }], "sent lines are fixed");
+
+    // The business details and price list are never readable by a family, or changeable.
+    for (const family of [hazel, rowanLogin]) {
+      assert.deepEqual((await family.from("business_details").select("*")).data, []);
+      assert.deepEqual((await family.from("lesson_prices").select("*")).data, []);
+      assert.ok((await family.from("lesson_prices").insert({ from_day: "2031-01-01", price_pence: 1 })).error);
+    }
+    await hazel.from("business_details").update({ account_number: "99999999" }).eq("id", true);
+    assert.notEqual((await tutor.from("business_details").select("account_number").single()).data.account_number, "99999999");
+  } finally {
+    await tutor.from("invoices").update({ status: "draft" }).eq("id", invoice.id);
+    await tutor.from("invoices").delete().eq("id", invoice.id);
+  }
+});

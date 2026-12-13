@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { requireRole } from "@/lib/auth";
 import { hourLabel, longDayName, todayInUK } from "@/lib/dates";
+import { listInvoicesForFamily } from "@/lib/invoices";
 import { listWorkForFamily, type FamilyWork } from "@/lib/library";
 import { listMessagesForFamily } from "@/lib/messages";
 import { listUpcomingLessons, type Lesson } from "@/lib/schedule";
@@ -16,6 +17,7 @@ import { listCurrentStudents } from "@/lib/students";
 import { Avatar } from "@/components/avatar";
 import { Brand } from "@/components/brand";
 import { SignOutButton } from "@/components/sign-out-button";
+import { InvoiceList } from "./invoice-list";
 import { MessageList } from "./message-list";
 import { TestList } from "./test-list";
 import { VideoList } from "./video-list";
@@ -42,12 +44,14 @@ export default function FamilyHomePage() {
 
 async function FamilyHome() {
   const user = await requireRole("parent", "student");
-  const [children, upcoming, messages, work, tests] = await Promise.all([
+  const [children, upcoming, messages, work, tests, invoices] = await Promise.all([
     listCurrentStudents(),
     listUpcomingLessons(todayInUK()),
     listMessagesForFamily(user.id),
     listWorkForFamily(user.id),
     listTestsForFamily(),
+    // Invoices are for the grown-ups: a child signed in with their own username is not shown them.
+    user.role === "parent" ? listInvoicesForFamily() : [],
   ]);
   const firstName = user.fullName.split(" ")[0];
 
@@ -161,6 +165,12 @@ async function FamilyHome() {
                       : `${child.fullName.split(" ")[0]}'s videos`}
                   </h3>
                   <VideoList videos={videos} />
+                </div>
+              ) : null}
+              {invoices.some((invoice) => invoice.studentId === child.id) ? (
+                <div className="px-2 pb-2">
+                  <h3 className="px-2 pt-2 pb-2 text-[1.1rem]">Invoices for {child.fullName.split(" ")[0]}&apos;s lessons</h3>
+                  <InvoiceList invoices={invoices.filter((invoice) => invoice.studentId === child.id)} />
                 </div>
               ) : null}
             </section>

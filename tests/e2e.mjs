@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { createClient } from "@supabase/supabase-js";
 import ExcelJS from "exceljs";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { loadEnv } from "./env.mjs";
 
 const env = loadEnv();
@@ -190,6 +190,20 @@ async function run(label, size) {
     }
     if (label === "desktop") await testWalkthrough(page, shot);
     if (label === "desktop") await sittingWalkthrough(browser, page, shot);
+
+    // Invoices and the settings behind them.
+    if (label === "desktop") await invoiceWalkthrough(browser, page, shot);
+    else {
+      await page.goto(`${BASE}/tutor/invoices?month=2027-01`);
+      await page.getByRole("heading", { name: "January 2027" }).waitFor();
+      await page.getByText(/students have lessons and no invoice yet/).waitFor();
+      await shot(page, "tutor-invoices");
+      await noOverflow(page, "invoices");
+      await page.goto(`${BASE}/tutor/settings`);
+      await page.getByRole("heading", { name: "Price of a lesson" }).waitFor();
+      await shot(page, "tutor-settings-details");
+      await noOverflow(page, "settings");
+    }
 
     // Ex-students live in their own list.
     await page.goto(`${BASE}/tutor/students`);
@@ -1230,6 +1244,199 @@ async function sittingWalkthrough(browser, page, shot) {
   } finally {
     await phone.close();
     await wide.close();
+    await tidy();
+  }
+}
+
+/**
+ * Invoices as the tutor would use them: prepare a month from the schedule in one press, check
+ * the sums, adjust a draft by hand, send it, and see that only that family's parents can open
+ * it (on screen and as a PDF). Then paid, reopened, a price change from a date, and send all.
+ */
+async function invoiceWalkthrough(browser, page, shot) {
+  const supabase = await asTutor();
+  const MONTH = "2027-01";
+  const { data: before } = await supabase.from("business_details").select("*").single();
+  const tidy = async () => {
+    const { data: rows } = await supabase.from("invoices").select("id").eq("month", `${MONTH}-01`);
+    if (rows?.length) {
+      await supabase.from("invoices").update({ status: "draft" }).in("id", rows.map((row) => row.id));
+      await supabase.from("invoices").delete().in("id", rows.map((row) => row.id));
+    }
+    await supabase.from("lesson_prices").delete().eq("from_day", "2027-01-15");
+    await supabase.from("business_details").update({ payment_note: before.payment_note }).eq("id", true);
+  };
+  await tidy();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-GB" });
+  const other = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-GB" });
+  const family = await phone.newPage();
+  const problems = [];
+  family.on("pageerror", (e) => problems.push(e.message));
+  const tall = async (target, name) => {
+    const height = await target.evaluate(() => document.documentElement.scrollHeight);
+    await target.setViewportSize({ width: 390, height: Math.max(844, height) });
+    await target.screenshot({ path: `tests/screens/phone-${name}.png` });
+    await target.setViewportSize({ width: 390, height: 844 });
+  };
+  try {
+    // ---- One press prepares the month from the schedule ----
+    await page.goto(`${BASE}/tutor/invoices?month=${MONTH}`);
+    await page.getByRole("heading", { name: "January 2027" }).waitFor();
+    await page.getByText("3 students have lessons and no invoice yet").waitFor();
+    await page.getByText(/1 lesson is still marked with a question mark in the schedule \(Willow Birch\)/).waitFor();
+    await shot(page, "tutor-invoices-before");
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Prepare invoices for January 2027" }).click();
+    await page.getByText("3 invoices prepared. Families cannot see a draft until you send it.").waitFor();
+    // Rowan: 4 lessons. Willow: 3 going ahead, 1 not confirmed (left off). Ash: 3, and 1 crossed out (never charged).
+    const row = (name) => page.getByRole("link", { name: new RegExp(`^${name}`) });
+    assert.match(await row("Rowan Oakley").innerText(), /202701-0\d · 4 lines[\s\S]*Draft[\s\S]*£140\.00/);
+    assert.match(await row("Willow Birch").innerText(), /3 lines[\s\S]*£105\.00/);
+    assert.match(await row("Ash Birch").innerText(), /3 lines[\s\S]*£105\.00/);
+    await page.getByText("£350.00 in all").waitFor();
+    await shot(page, "tutor-invoices-prepared");
+    // Pressing again makes no duplicates.
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Bring drafts up to date with the schedule" }).click();
+    await page.getByText("3 drafts brought up to date.", { exact: false }).waitFor();
+    assert.equal((await supabase.from("invoices").select("id").eq("month", `${MONTH}-01`)).data.length, 3);
+
+    // ---- One draft: her layout, then adjusted by hand ----
+    await page.waitForLoadState("networkidle");
+    await row("Rowan Oakley").click();
+    await page.getByRole("heading", { name: /Rowan Oakley/, level: 1 }).waitFor();
+    const sheet = page.getByRole("article", { name: /^Invoice / });
+    for (const expected of ["Sample Tuition", "INVOICE", "Parents of Rowan Oakley", "hazel.oakley@sample.example", "Sort code", "00-00-00", "11 Plus 04/01/2027", "11 Plus 25/01/2027", "Thank you!", "Tax rate"]) await sheet.getByText(expected, { exact: false }).first().waitFor();
+    assert.match(await sheet.innerText(), /Total\s+£140\.00/);
+    await page.waitForLoadState("networkidle");
+    await page.getByLabel("New line").fill("Mock test paper");
+    await page.getByLabel("Price (£)").last().fill("twelve");
+    await page.getByRole("button", { name: "Add the line" }).click();
+    await page.getByText(/The price should be an amount in pounds/).waitFor();
+    assert.equal(await page.getByLabel("New line").inputValue(), "Mock test paper", "what she typed stays after a mistake");
+    await page.getByLabel("Price (£)").last().fill("12.50");
+    await page.getByRole("button", { name: "Add the line" }).click();
+    await sheet.getByText("Mock test paper").waitFor();
+    assert.match(await sheet.innerText(), /Total\s+£152\.50/);
+    await page.getByLabel("New line").fill("Sibling discount");
+    await page.getByLabel("Price (£)").last().fill("-5");
+    await page.getByRole("button", { name: "Add the line" }).click();
+    await sheet.getByText("-£5.00").first().waitFor();
+    assert.match(await sheet.innerText(), /Total\s+£147\.50/);
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: /Remove line 6: Sibling discount/ }).click();
+    await sheet.getByText("Sibling discount").waitFor({ state: "detached" });
+    await page.getByLabel("Invoice number").fill("2027-001");
+    await page.getByRole("button", { name: "Save number and date" }).click();
+    await sheet.getByText("2027-001").waitFor();
+    await page.waitForLoadState("networkidle");
+    await shot(page, "tutor-invoice-draft");
+    const { data: rowanInvoice } = await supabase.from("invoices").select("id").eq("number", "2027-001").single();
+
+    // The PDF is a real PDF with the same figures.
+    const pdf = await page.request.get(`${BASE}/invoices/${rowanInvoice.id}/pdf`);
+    assert.equal(pdf.status(), 200);
+    assert.equal(pdf.headers()["content-type"], "application/pdf");
+    const bytes = await pdf.body();
+    assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
+    mkdirSync("tests/screens", { recursive: true });
+    writeFileSync("tests/screens/invoice-sample.pdf", bytes);
+
+    // ---- A draft is invisible to the family. Sent, only that family's parents see it. ----
+    await signIn(family, "hazel.oakley@sample.example");
+    await family.waitForURL(`${BASE}/home`);
+    await family.getByRole("heading", { name: "Rowan Oakley" }).waitFor();
+    assert.equal(await family.getByText("Invoices for Rowan's lessons").count(), 0, "a draft is not shown to the family");
+    assert.equal((await family.request.get(`${BASE}/invoices/${rowanInvoice.id}/pdf`)).status(), 404, "nor can its PDF be fetched");
+    await page.getByRole("button", { name: "Send to the family" }).click();
+    await page.getByRole("heading", { name: "Sent: Rowan's family can see it" }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: "Change this draft" }).count(), 0, "a sent invoice cannot be edited");
+    await shot(page, "tutor-invoice-sent");
+    await family.reload();
+    await family.getByRole("heading", { name: "Invoices for Rowan's lessons" }).waitFor();
+    await family.getByRole("link", { name: "Open the invoice for January 2027, £152.50, to pay" }).waitFor();
+    await tall(family, "family-home-invoice");
+    await family.waitForLoadState("networkidle");
+    await family.getByRole("link", { name: /Open the invoice for January 2027/ }).click();
+    await family.getByRole("heading", { name: /January 2027/, level: 1 }).waitFor();
+    await family.getByText("Mock test paper").waitFor();
+    assert.ok((await family.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 0, "the invoice fits a phone");
+    await tall(family, "family-invoice");
+    const familyPdf = await family.request.get(`${BASE}/invoices/${rowanInvoice.id}/pdf?download=1`);
+    assert.equal(familyPdf.status(), 200);
+    assert.match(familyPdf.headers()["content-disposition"], /^attachment; filename="Invoice 2027-001\.pdf"$/);
+
+    const stranger = await other.newPage();
+    await signIn(stranger, "jasper.birch@sample.example");
+    await stranger.waitForURL(`${BASE}/home`);
+    assert.equal(await stranger.getByText(/Invoices for/).count(), 0, "Jasper has no invoices yet and must not see Rowan's");
+    assert.equal((await stranger.request.get(`${BASE}/invoices/${rowanInvoice.id}/pdf`)).status(), 404, "another family cannot fetch the PDF");
+    await stranger.goto(`${BASE}/home/invoices/${rowanInvoice.id}`);
+    await stranger.getByText(/could not be found/i).waitFor();
+    assert.ok(!(await stranger.locator("body").innerText()).includes("Rowan"));
+    await stranger.goto(`${BASE}/tutor/invoices/${rowanInvoice.id}`);
+    await stranger.waitForURL(`${BASE}/home`);
+    await stranger.getByRole("button", { name: "Sign out" }).first().click();
+    await stranger.waitForURL(`${BASE}/login`);
+    // The child's own login is not shown invoices at all.
+    await signIn(stranger, "Rowan.Oakley");
+    await stranger.waitForURL(`${BASE}/home`);
+    await stranger.getByRole("heading", { name: "Hello, Rowan" }).waitFor();
+    assert.equal(await stranger.getByText(/Invoices for/).count(), 0);
+    assert.equal((await stranger.request.get(`${BASE}/invoices/${rowanInvoice.id}/pdf`)).status(), 404, "a child cannot fetch the PDF either");
+    await stranger.close();
+
+    // ---- Paid, then reopened ----
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Mark as paid" }).click();
+    await page.getByRole("heading", { name: "Paid", exact: true }).waitFor();
+    await family.reload();
+    await family.getByText(/^Paid, /).waitFor();
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Reopen to change it" }).click();
+    await page.getByRole("button", { name: "Yes, reopen" }).click();
+    await page.getByRole("heading", { name: "Change this draft" }).waitFor();
+    await family.goto(`${BASE}/home`);
+    await family.getByRole("heading", { name: "Rowan Oakley" }).waitFor();
+    assert.equal(await family.getByText("Invoices for Rowan's lessons").count(), 0, "reopened: hidden from the family again");
+
+    // ---- Settings: her details, and a price that changes from a date ----
+    await page.goto(`${BASE}/tutor/settings`);
+    await page.getByRole("heading", { name: "On your invoices" }).waitFor();
+    await page.getByText("£35.00").first().waitFor();
+    await page.waitForLoadState("networkidle");
+    await page.getByLabel("A line about paying (optional)").fill("Please pay within 5 days. Thank you.");
+    await page.getByRole("button", { name: "Save details" }).click();
+    await page.getByText(/^Saved\. New invoices/).waitFor();
+    await page.getByLabel("New price (£)").fill("40");
+    await page.getByLabel("Starts on").fill("2027-01-15");
+    await page.getByRole("button", { name: "Add this price" }).click();
+    await page.getByText("Saved. Lessons from that date will be charged at the new price.").waitFor();
+    await page.getByText(/from Friday 15 January 2027 · not started yet/).waitFor();
+    await shot(page, "tutor-settings-details");
+    // Drafts brought up to date use the new price from its date only. Lines added by hand are kept.
+    await page.goto(`${BASE}/tutor/invoices?month=${MONTH}`);
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Bring drafts up to date with the schedule" }).click();
+    await page.getByText("3 drafts brought up to date.", { exact: false }).waitFor();
+    assert.match(await row("Ash Birch").innerText(), /£115\.00/, "9 Jan at 35, then 16 and 23 Jan at 40");
+    assert.match(await row("Rowan Oakley").innerText(), /5 lines[\s\S]*£162\.50/, "4 and 11 Jan at 35, 18 and 25 Jan at 40, plus the line added by hand");
+
+    // ---- Send everything in one go ----
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Send all 3 drafts to families" }).click();
+    await page.getByRole("button", { name: "Yes, send" }).click();
+    await page.getByText("3 invoices sent. Each family can now see their own on their home screen.").waitFor();
+    assert.equal(await page.getByText("Sent", { exact: true }).count(), 3);
+    await shot(page, "tutor-invoices-sent");
+    const { data: sentRow } = await supabase.from("invoices").select("payment_note, status").eq("id", rowanInvoice.id).single();
+    assert.deepEqual(sentRow, { payment_note: "Please pay within 5 days. Thank you.", status: "sent" }, "the details in force when it is sent are the ones printed");
+    await family.reload();
+    await family.getByRole("link", { name: "Open the invoice for January 2027, £162.50, to pay" }).waitFor();
+    assert.deepEqual(problems, []);
+  } finally {
+    await phone.close();
+    await other.close();
     await tidy();
   }
 }
