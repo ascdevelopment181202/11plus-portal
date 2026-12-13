@@ -91,6 +91,40 @@ async function run(label, size) {
     await page.getByRole("heading", { name: "Students", level: 1 }).waitFor();
     const menu = await page.getByRole("navigation", { name: "Main menu" }).getByRole("link").allInnerTexts();
     assert.deepEqual(menu, MENU);
+
+    // The menu sits in its own narrow column on the left and the page fills the rest, at every
+    // computer width and even when a browser extension injects an element into the page.
+    // (On 13 Dec an extension on the client's machine did exactly that, and because the grid
+    // placed its children by order, the menu took the wide column and the page was squeezed
+    // into the narrow one. Both are now pinned to their own column.)
+    const frame = async () => {
+      const box = await page.evaluate(() => {
+        const rect = (el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x), w: Math.round(r.width) }; };
+        return { menu: rect(document.querySelector("aside")), page: rect(document.querySelector("main")) };
+      });
+      return box;
+    };
+    const injectStray = () => page.evaluate(() => {
+      const stray = document.createElement("div");
+      stray.setAttribute("data-stray", "1");
+      document.querySelector("aside").parentElement.prepend(stray);
+    });
+    const clearStray = () => page.evaluate(() => document.querySelectorAll("[data-stray]").forEach((n) => n.remove()));
+    for (const width of [1024, 1280, 1440, 1680]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const injected of [false, true]) {
+        if (injected) await injectStray();
+        await page.waitForTimeout(120);
+        const { menu: m, page: p } = await frame();
+        const where = `at ${width}px${injected ? " with an injected element" : ""}`;
+        assert.ok(m.x < p.x, `the menu must sit left of the page ${where} (menu x=${m.x}, page x=${p.x})`);
+        assert.ok(m.w < p.w, `the menu must be narrower than the page ${where} (menu ${m.w}px, page ${p.w}px)`);
+        assert.ok(m.w < 340, `the menu must stay a narrow column ${where} (it was ${m.w}px)`);
+        assert.ok(p.w > width * 0.55, `the page must fill the rest ${where} (it was ${p.w}px of ${width}px)`);
+        await clearStray();
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
     for (const name of ["Ash Birch", "Rowan Oakley", "Willow Birch"]) await page.getByRole("heading", { name }).waitFor();
     // The search box narrows the list by child or parent name.
     await page.getByLabel("Find a student or parent").fill("hazel");

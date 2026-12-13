@@ -1,5 +1,36 @@
 # Progress log (newest first)
 
+## 13 Dec 2026, evening: the tutor menu could take over the screen on a computer. FIXED.
+
+Reported by Ayush with a screenshot of the live site: on his MacBook the menu filled about three
+quarters of the width on the right, and every screen was squashed into a narrow strip on the left,
+with names clipped mid-word.
+
+What it was. The tutor frame is a two column grid, and it relied on having exactly two children in
+the right order: menu first, page second. Anything that inserts an element at the top of the page
+pushes that order along by one, so the menu lands in the wide column and the page in the narrow one.
+A browser extension injecting an element is enough, and Ayush's Chrome has several. Reproduced
+exactly: with the old structure, one injected element gives menu x=322 w=938, page x=0 w=305, which
+matches his screenshot.
+
+Why no test caught it. The walkthrough ran at 1440x900 with a clean browser, where the order happens
+to be right, and it only checked for sideways scrolling, which this does not cause.
+
+Fixed. The menu and the page are each pinned to their own column and to row 1 (lg:col-start-1 and
+lg:col-start-2), so placement no longer depends on child order or on how many children there are.
+The phone brand bar now sits inside the page column rather than being a third grid child, so it
+cannot take a cell either. Nothing about the look changes.
+
+Checked. Menu left, narrower than the page, page filling the rest, at 1024, 1280, 1440 and 1680,
+each tested both clean and with an element injected into the page. That check is now part of the
+walkthrough, so it cannot come back. Type check, lint, build, 28 of 28 security tests and the full
+walkthrough all pass.
+
+Note for whoever pushes this: the live site is still day 10 code, so it has this layout bug, and it
+also now has a real fault, because the day 13 database change refuses a mock test comment on a
+sitting whose result is not released, which day 10 code writes when she presses "Save, do not
+release". Both go away the moment days 11 to 14 are pushed.
+
 ## 13 Dec 2026: Days 11, 12, 13 and 14 in one session. DONE. The build is complete.
 
 Why four days at once: no build was kept on 10, 11 or 12 Dec, because the daily run could not write to
