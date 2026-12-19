@@ -115,7 +115,7 @@ export function PricePanel({ prices, currentId, today }: { prices: (Price & { id
       <form action={action} className="mt-5 rounded-(--radius-card) bg-white/55 p-4">
         <h3 className="text-[1.02rem]">Change the price from a date</h3>
         <p className="mt-0.5 text-[0.9rem] text-ink-soft">Each lesson is charged at the price in force on its own date. Invoices already sent never change.</p>
-        <div className="mt-3 grid grid-cols-2 items-end gap-3">
+        <div className="mt-3 grid items-end gap-3 sm:grid-cols-2">
           <div>
             <label htmlFor="new-price" className={label}>New price (£)</label>
             <input id="new-price" name="price" inputMode="decimal" required value={values.price} onChange={(event) => setValues({ ...values, price: event.target.value })} placeholder="37.50" className="field w-full tabular-nums" />
