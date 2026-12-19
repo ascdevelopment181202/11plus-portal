@@ -59,6 +59,10 @@ Before any real family is added:
 - [ ] Sample data removed: the four sample students, their logins, the sample tutor login,
       the sample lessons, messages, library items, mock tests, and the sample row in
       `business_details`. Then the real tutor login created (step 2 above).
+- [ ] The record of copies and deletions (Settings, "Keeping and deleting records") emptied of
+      the entries the checks made ("Security test entry", "Departed Sample ..."). The log cannot
+      be edited from the portal by design, so this is one statement run by an administrator in
+      the Supabase SQL editor, once, before real families are added.
 - [ ] The tutor has typed her real details into Settings and checked a test invoice.
 - [ ] "Leaked password protection" turned on in Supabase Auth settings.
 - [ ] Public sign-ups confirmed off.
