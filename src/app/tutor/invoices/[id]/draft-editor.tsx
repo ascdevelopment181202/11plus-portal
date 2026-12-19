@@ -41,9 +41,9 @@ function LineRow({ invoiceId, line, index }: { invoiceId: string; line: InvoiceL
           <label htmlFor={`price-${id}`} className={label}>Price (£)</label>
           <input id={`price-${id}`} name="price" inputMode="decimal" required value={values.price} onChange={set("price")} placeholder="35.00" className="field w-full text-right tabular-nums" />
         </div>
-        <div className="col-span-3 flex flex-wrap items-center justify-end gap-2 sm:col-span-1">
+        <div className={`col-span-3 flex flex-wrap items-center justify-end gap-2 ${line ? "sm:col-span-1" : ""}`}>
           {changed ? (
-            <button type="submit" disabled={pending} className="inline-flex h-11 items-center gap-2 rounded-full bg-pen px-5 text-[0.92rem] font-semibold text-white hover:bg-pen-dark disabled:opacity-60">
+            <button type="submit" disabled={pending} className="inline-flex h-11 items-center gap-2 rounded-full bg-pen px-5 text-[0.92rem] font-semibold whitespace-nowrap text-white hover:bg-pen-dark disabled:opacity-60">
               {line ? null : <Plus aria-hidden="true" className="size-4.5" />}
               {pending ? "Saving" : line ? "Save this line" : "Add the line"}
             </button>
