@@ -110,7 +110,10 @@ async function run(label, size) {
       document.querySelector("aside").parentElement.prepend(stray);
     });
     const clearStray = () => page.evaluate(() => document.querySelectorAll("[data-stray]").forEach((n) => n.remove()));
-    for (const width of [1024, 1280, 1440, 1680]) {
+    // Computer widths only, and the window goes back to this run's own size afterwards. (Until
+    // 19 Dec this left the window at 1440 wide, so the "phone" run of the tutor screens was
+    // quietly being checked at computer width.)
+    for (const width of label === "desktop" ? [1024, 1280, 1440, 1680] : []) {
       await page.setViewportSize({ width, height: 900 });
       for (const injected of [false, true]) {
         if (injected) await injectStray();
@@ -124,7 +127,8 @@ async function run(label, size) {
         await clearStray();
       }
     }
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize(size);
+    assert.deepEqual(page.viewportSize(), size, "the walkthrough must run at the size it says it does");
     for (const name of ["Ash Birch", "Rowan Oakley", "Willow Birch"]) await page.getByRole("heading", { name }).waitFor();
     // The search box narrows the list by child or parent name.
     await page.getByLabel("Find a student or parent").fill("hazel");
@@ -149,7 +153,21 @@ async function run(label, size) {
     }
     console.log(`${label} tutor navigation: ${timings.join(", ")}`);
     await shot(page, "tutor-settings");
-    for (const s of ["schedule","messages","assignments","videos","mock-tests","invoices"]) { await page.goto(`${BASE}/tutor/${s}`); await page.getByRole("heading", { level: 1 }).waitFor(); await page.waitForLoadState("networkidle"); await page.locator("[aria-busy=true]").waitFor({ state: "detached" }); await shot(page, `tutor-${s}`); }
+    for (const s of ["schedule", "messages", "assignments", "videos", "mock-tests", "invoices"]) {
+      await page.goto(`${BASE}/tutor/${s}`);
+      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.waitForLoadState("networkidle");
+      await page.locator("[aria-busy=true]").waitFor({ state: "detached" });
+      // Every tab in a row of tabs is fully on screen, so none is cut off or hidden off the
+      // edge of a phone (on 19 Dec "To mark" and "Lesson notices" were).
+      const cutOff = await page.evaluate(() =>
+        [...document.querySelectorAll('main nav[aria-label$="ists"] a')]
+          .filter((tab) => tab.getBoundingClientRect().right > window.innerWidth || tab.getBoundingClientRect().left < 0)
+          .map((tab) => tab.textContent.trim()),
+      );
+      assert.deepEqual(cutOff, [], `${label} ${s}: every tab must be fully on screen`);
+      await shot(page, `tutor-${s}`);
+    }
     // The schedule: December 2026 holds the sample lessons.
     await page.goto(`${BASE}/tutor/schedule?month=2026-12`);
     await page.getByRole("heading", { name: "December 2026" }).waitFor();
@@ -169,7 +187,7 @@ async function run(label, size) {
     await page.getByRole("heading", { name: "Write a message", level: 1 }).waitFor();
     await page.getByRole("button", { name: "Everyone" }).click();
     await page.getByText("Everyone: all 3 students").waitFor();
-    await page.getByLabel("Title").fill("No lesson next Monday");
+    await page.getByLabel("Title", { exact: true }).fill("No lesson next Monday");
     await page.getByLabel("Message", { exact: true }).fill("I am away on Monday 14 December, so there is no lesson that day.\nWe carry on as normal the week after.");
     await page.waitForTimeout(400); // let the colour change on the button finish before the picture
     await shot(page, "tutor-message-write");
@@ -971,7 +989,13 @@ async function videoWalkthrough(browser, page, shot) {
  */
 async function testWalkthrough(page, shot) {
   const supabase = await asTutor();
-  const tidy = () => supabase.from("mock_tests").delete().like("title", "English mock test%");
+  // The new test starts life as "Untitled test", so it is also removed by id: a run that stops
+  // before the title is typed must not leave a blank test behind in the list.
+  let testId = null;
+  const tidy = async () => {
+    await supabase.from("mock_tests").delete().like("title", "English mock test%");
+    if (testId) await supabase.from("mock_tests").delete().eq("id", testId);
+  };
   await tidy();
   try {
     await page.goto(`${BASE}/tutor/mock-tests`);
@@ -981,10 +1005,10 @@ async function testWalkthrough(page, shot) {
     await page.getByRole("button", { name: "Write a new test" }).click();
     await page.waitForURL(/\/tutor\/mock-tests\/[0-9a-f-]{36}$/);
     await page.waitForLoadState("networkidle");
-    const testId = page.url().split("/").pop();
+    testId = page.url().split("/").pop();
     assert.equal(await page.getByRole("link", { name: "Mock tests" }).first().getAttribute("aria-current"), "page");
 
-    await page.getByLabel("Title").fill("English mock test A");
+    await page.getByLabel("Title", { exact: true }).fill("English mock test A");
     await page.getByLabel("Time allowed (minutes)").fill("25");
     await page.getByLabel("Instructions for the student (optional)").fill("Read each question carefully.");
 
@@ -1083,7 +1107,7 @@ async function testWalkthrough(page, shot) {
     await page.getByRole("button", { name: "Make a copy of English mock test A" }).click();
     await page.waitForURL((url) => /\/tutor\/mock-tests\/[0-9a-f-]{36}$/.test(url.pathname) && !url.pathname.endsWith(testId));
     await page.waitForLoadState("networkidle");
-    assert.equal(await page.getByLabel("Title").inputValue(), "English mock test A (copy)");
+    assert.equal(await page.getByLabel("Title", { exact: true }).inputValue(), "English mock test A (copy)");
     await page.getByText("Draft. Not visible to anyone else.").waitFor();
     await page.getByRole("heading", { name: "Question 3" }).waitFor();
     await page.goto(`${BASE}/tutor/mock-tests/${testId}`);
@@ -1594,12 +1618,12 @@ async function messagesWalkthrough(browser, page, shot) {
     // Nobody ticked: a clear message, and what was typed stays.
     await page.goto(`${BASE}/tutor/messages/new`);
     await page.waitForLoadState("networkidle");
-    await page.getByLabel("Title").fill(subject);
+    await page.getByLabel("Title", { exact: true }).fill(subject);
     await page.getByLabel("Message", { exact: true }).fill("Please bring a pencil and a rubber.\nThe mock test starts at 10am and takes 50 minutes.");
     await page.getByRole("button", { name: "Send message" }).click();
     await page.locator("form [role=alert]").waitFor();
     assert.match(await page.locator("form [role=alert]").innerText(), /at least one student/);
-    assert.equal(await page.getByLabel("Title").inputValue(), subject);
+    assert.equal(await page.getByLabel("Title", { exact: true }).inputValue(), subject);
 
     // The shortcuts tick and untick; then pick one student by hand.
     await page.getByRole("button", { name: "Everyone" }).click();
