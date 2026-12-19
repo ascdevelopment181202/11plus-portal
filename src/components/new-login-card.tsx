@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
+import { EmailText } from "@/components/email-text";
 
 type Props = { who: string; signInWith: string; password: string };
 
@@ -28,7 +29,7 @@ export function NewLoginCard({ who, signInWith, password }: Props) {
       <p className="font-bold">Sign-in details for {who}</p>
       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[0.98rem]">
         <dt className="text-ink-soft">Sign in with</dt>
-        <dd className="font-semibold break-all">{signInWith}</dd>
+        <dd className="font-semibold"><EmailText value={signInWith} /></dd>
         <dt className="text-ink-soft">Password</dt>
         <dd className="font-mono text-[1.05rem] font-bold tracking-wide">{password}</dd>
       </dl>
