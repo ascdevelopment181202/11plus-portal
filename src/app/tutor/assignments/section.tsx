@@ -59,7 +59,7 @@ async function Lists({ kind, view, given, justReturned, older }: { kind: Resourc
   const { items, folders } = library;
   const { base, one, many } = KINDS[kind];
   const tab = (active: boolean) =>
-    `inline-flex h-11 items-center gap-2 rounded-full px-5 font-semibold whitespace-nowrap transition-colors ${
+    `inline-flex h-11 items-center gap-1.5 rounded-full px-3.5 text-[0.95rem] font-semibold whitespace-nowrap transition-colors sm:gap-2 sm:px-5 sm:text-base ${
       active ? "bg-white text-pen-dark shadow-[0_1px_2px_rgb(19_28_51/0.06),0_10px_20px_-12px_rgb(19_28_51/0.35)]" : "text-ink-soft hover:bg-white/55 hover:text-ink"
     }`;
   const badge = "rounded-full bg-ink/8 px-2 py-0.5 text-[0.8rem] tabular-nums";
@@ -72,7 +72,7 @@ async function Lists({ kind, view, given, justReturned, older }: { kind: Resourc
           Library <span className={badge}>{items.length}</span>
         </Link>
         <Link href={`${base}?show=sent`} aria-current={showingSent ? "page" : undefined} className={tab(showingSent)}>
-          Given to students <span className={badge}>{sendCount}</span>
+          Given<span className="max-sm:sr-only"> to students</span> <span className={badge}>{sendCount}</span>
         </Link>
         {handedIn ? (
           <Link href={`${base}?show=mark`} aria-current={view === "mark" ? "page" : undefined} className={tab(view === "mark")}>
