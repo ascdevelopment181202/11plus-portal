@@ -32,6 +32,11 @@ Both tests need Google Chrome at `/usr/bin/google-chrome` (change the path at th
 sample families only, and tidy up after themselves. Run `node tests/seed-library.mjs` once on
 a new project to add the sample worksheets and videos.
 
+One thing the checks leave behind on purpose: each run adds a few lines to the record of
+copies and deletions, because that record cannot be changed or removed through the portal,
+which is exactly what the test proves. On the sample project this is harmless. Clear it once
+before go-live (see the go-live checklist in `deployment.md`).
+
 ## What the security test proves (`tests/security.test.mjs`)
 
 28 tests that sign in as the tutor, two different parents, the parent of an ex-student and a
