@@ -108,7 +108,7 @@ export function LibraryPanel({ kind, items, folders }: { kind: ResourceKind; ite
                   <div className="flex flex-wrap items-center gap-2">
                     <Link href={`${base}/assign?items=${item.id}`} className={`${small} border-pen/30 text-pen-dark`} aria-label={`Give ${item.title} to students`}>
                       <Send aria-hidden="true" className="size-4" />
-                      Give to students
+                      Give<span className="max-sm:hidden"> to students</span>
                     </Link>
                     {video ? (
                       <button type="button" onClick={() => setPlaying(item)} className={small} aria-label={`Play ${item.title}`}>
