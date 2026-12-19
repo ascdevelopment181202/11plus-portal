@@ -14,6 +14,7 @@ import {
   type LoginActionState,
 } from "../actions";
 import { labelClass } from "../student-fields";
+import { EmailText } from "@/components/email-text";
 
 const smallButton =
   "inline-flex h-10 items-center gap-2 rounded-full border border-hairline bg-white/60 px-4 text-[0.9rem] font-semibold text-ink-soft transition-colors hover:bg-white hover:text-ink disabled:opacity-60";
@@ -73,7 +74,7 @@ function ParentRow({ parent, studentId }: { parent: Parent; studentId: string })
             </div>
             <div className="flex items-center gap-2">
               <dt><Mail aria-label="Signs in with" className="size-4" /></dt>
-              <dd className="break-all">{parent.email}</dd>
+              <dd>{parent.email ? <EmailText value={parent.email} /> : null}</dd>
             </div>
           </dl>
           <div className="mt-3.5 flex flex-wrap items-center gap-2">
