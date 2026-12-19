@@ -1,5 +1,6 @@
 import type { Invoice } from "@/lib/invoices";
 import { pounds } from "@/lib/money";
+import { EmailText } from "@/components/email-text";
 
 const ukDate = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}`;
 
@@ -32,7 +33,7 @@ export function InvoiceSheet({ invoice }: { invoice: Invoice }) {
           <p className={label}>Bill to</p>
           <p className="mt-0.5 font-bold break-words">{billTo.name}</p>
           {billTo.year ? <p className="text-[0.95rem]">{billTo.year}</p> : null}
-          {billTo.email ? <p className="text-[0.95rem] break-all">{billTo.email}</p> : null}
+          {billTo.email ? <p className="text-[0.95rem]"><EmailText value={billTo.email} /></p> : null}
         </div>
         <dl className="grid grid-cols-[auto_1fr] content-start gap-x-4 gap-y-1 text-[0.95rem] sm:justify-self-end">
           <dt className={label}>Invoice number</dt>
